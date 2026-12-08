@@ -1,10 +1,25 @@
 import Phaser from 'phaser';
+import { micaDialogue, workerHelpDialogue, workerLeaveDialogue } from '../data/dialogues/micaDialogue.js';
+import { storyState } from '../data/StoryState.js';
+import { createNPC } from '../entities/NPC.js';
+import { ChoiceSystem } from '../systems/ChoiceSystem.js';
+import { CinematicController } from '../systems/CinematicController.js';
+import { DialogueManager } from '../systems/DialogueManager.js';
+import { InteractionManager } from '../systems/InteractionManager.js';
+import { MissionManager } from '../systems/MissionManager.js';
+import { SceneTransitionSystem } from '../systems/SceneTransitionSystem.js';
+import { StoryTriggerSystem } from '../systems/StoryTriggerSystem.js';
+import { ObjectiveTracker } from '../ui/ObjectiveTracker.js';
+import { gameState } from '../systems/GameStateManager.js';
+import { saveManager } from '../systems/SaveManager.js';
+import { PauseMenu } from '../ui/PauseMenu.js';
 
 const WORLD_WIDTH = 2600;
 const VIEW_WIDTH = 1280;
 const VIEW_HEIGHT = 720;
 const PLAYER_SPEED = 240;
 const JUMP_SPEED = 470;
+const GAME_STATE = Object.freeze({ EXPLORING: 'EXPLORING', INTERACTING: 'INTERACTING', DIALOGUE: 'DIALOGUE' });
 
 export class MiningSettlementScene extends Phaser.Scene {
   constructor() {
@@ -13,14 +28,39 @@ export class MiningSettlementScene extends Phaser.Scene {
     this.keys = null;
     this.statusText = null;
     this.nearbyPrompt = null;
+    this.dialogueManager = null;
+    this.interactionManager = null;
+    this.gameState = GAME_STATE.EXPLORING;
+    this.movementLocked = false;
+    this.mica = null;
+    this.signpost = null;
+    this.missionManager = null;
+    this.objectiveTracker = null;
+    this.storyTriggers = null;
+    this.choiceSystem = null;
+    this.cinematicController = null;
+    this.sceneTransition = null;
+    this.mechanism = null;
+    this.trappedWorker = null;
+    this.exitMarker = null;
+    this.releaseBeacon = null;
+    this.releaseGlow = null;
     this.hasShownWelcome = false;
   }
 
   create() {
+    // Arcade Physics defaults to the viewport size. The settlement is wider,
+    // so match its collision bounds to the camera/world bounds before Kern moves.
+    this.physics.world.setBounds(0, 0, WORLD_WIDTH, VIEW_HEIGHT);
     this.createTextures();
     this.createWorld();
     this.createPlayer();
+    if (this.scene.settings.data?.loaded) gameState.applyPosition(this.player);
     this.createHud();
+    this.createMissionSystems();
+    this.createSystems();
+    this.createMica();
+    this.restoreSavedProgress();
     this.setupCamera();
 
     this.physics.add.collider(this.player, this.platforms);
@@ -34,9 +74,13 @@ export class MiningSettlementScene extends Phaser.Scene {
       leftArrow: Phaser.Input.Keyboard.KeyCodes.LEFT,
       rightArrow: Phaser.Input.Keyboard.KeyCodes.RIGHT,
       upArrow: Phaser.Input.Keyboard.KeyCodes.UP,
+      choiceOne: Phaser.Input.Keyboard.KeyCodes.ONE,
+      choiceTwo: Phaser.Input.Keyboard.KeyCodes.TWO,
     });
+    this.pauseMenu = new PauseMenu(this, { onSave: () => this.saveProgress(), onReturnToMenu: () => this.returnToMenu(), onSettings: () => this.openSettings() });
 
     this.showStatus('Find a way out of the work yard.');
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this);
   }
 
   createTextures() {
@@ -63,6 +107,21 @@ export class MiningSettlementScene extends Phaser.Scene {
     kern.fillRect(22, 37, 9, 6);
     kern.generateTexture('kern', 40, 46);
     kern.destroy();
+
+    const mica = this.make.graphics({ x: 0, y: 0, add: false });
+    // Temporary NPC art, kept in its own texture so final sprites can replace it cleanly.
+    mica.fillStyle(0x342a3a, 1);
+    mica.fillRoundedRect(5, 4, 30, 39, 7);
+    mica.fillStyle(0xb4869b, 1);
+    mica.fillRoundedRect(8, 7, 24, 27, 6);
+    mica.fillStyle(0xe3bd72, 1);
+    mica.fillRect(13, 17, 3, 3);
+    mica.fillRect(24, 17, 3, 3);
+    mica.fillStyle(0x694b61, 1);
+    mica.fillRect(8, 34, 9, 9);
+    mica.fillRect(23, 34, 9, 9);
+    mica.generateTexture('mica', 40, 46);
+    mica.destroy();
 
     const ground = this.make.graphics({ x: 0, y: 0, add: false });
     ground.fillStyle(0x343b3d, 1);
@@ -123,6 +182,7 @@ export class MiningSettlementScene extends Phaser.Scene {
 
     this.createWorkBuildings();
     this.createEnvironmentDetails();
+    this.createEscapeRoute();
   }
 
   addPlatform(x, y, width, height) {
@@ -152,7 +212,7 @@ export class MiningSettlementScene extends Phaser.Scene {
 
   createEnvironmentDetails() {
     // Barrels, ore carts and lamps are intentionally simple placeholders.
-    const barrelXs = [560, 615, 1320, 1360, 1720, 1770, 2310];
+    const barrelXs = [560, 615, 1320, 1360, 2310];
     barrelXs.forEach((x, index) => {
       const y = index % 2 === 0 ? 625 : 620;
       this.add.rectangle(x, y, 30, 42, 0x66523e).setStrokeStyle(3, 0x272d2e);
@@ -173,13 +233,59 @@ export class MiningSettlementScene extends Phaser.Scene {
       this.add.rectangle(x, 646, 8, 22, 0x665c4b);
     }
 
-    // Signpost: the first interaction point we will implement in the next step.
+    // Signpost remains a normal world object and is registered as an interactable later.
     this.add.rectangle(350, 570, 8, 170, 0x493d31);
     this.add.rectangle(390, 535, 100, 42, 0x806847).setStrokeStyle(3, 0x312a25);
     this.add.text(390, 535, 'WORK YARD', {
       fontFamily: 'monospace', fontSize: '13px', color: '#f1d7a1',
       align: 'center', fontStyle: 'bold',
     }).setOrigin(0.5);
+    this.signpost = {
+      x: 390,
+      y: 600,
+      interactionRadius: 115,
+      prompt: 'PRESS E TO READ SIGN',
+      enabled: true,
+      interact: () => {
+        this.showStatus('WORK YARD: All workers must report to the lower mine. Unauthorized access beyond the eastern gate is forbidden.');
+      },
+    };
+  }
+
+  createEscapeRoute() {
+    // The route is visually blocked until the maintenance release mechanism is used.
+    this.exitGate = this.add.rectangle(2410, 535, 54, 215, 0x6a433c).setStrokeStyle(4, 0x241d20).setDepth(2);
+    this.exitGateLabel = this.add.text(2410, 445, 'EAST GATE', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#d5bb80', fontStyle: 'bold',
+    }).setOrigin(0.5).setDepth(3);
+    this.releaseGlow = this.add.circle(1750, 590, 76, 0xd99d4d, 0.12).setDepth(1).setVisible(false);
+    this.add.rectangle(1750, 590, 66, 92, 0x485259).setStrokeStyle(4, 0x20292e).setDepth(2);
+    this.add.circle(1750, 567, 14, 0xd99d4d).setStrokeStyle(2, 0xf1d7a1).setDepth(3);
+    this.add.text(1750, 518, 'ESCAPE RELEASE', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#f1d7a1', fontStyle: 'bold',
+    }).setOrigin(0.5).setDepth(3);
+    this.releaseBeacon = this.add.text(1750, 475, '▼', {
+      fontFamily: 'monospace', fontSize: '26px', color: '#f1d7a1', fontStyle: 'bold',
+    }).setOrigin(0.5).setDepth(4).setVisible(false);
+    this.mechanism = {
+      x: 1750, y: 605, interactionRadius: 140, prompt: 'PRESS E TO ACTIVATE ESCAPE RELEASE', enabled: false,
+      interact: () => this.activateReleaseMechanism(),
+    };
+
+    this.add.rectangle(2020, 618, 94, 42, 0x55453d).setStrokeStyle(3, 0x28292c).setDepth(2);
+    this.add.circle(1990, 604, 14, 0x90979a).setDepth(3);
+    this.add.text(2020, 558, 'TRAPPED WORKER', {
+      fontFamily: 'monospace', fontSize: '10px', color: '#e5c59c', fontStyle: 'bold',
+    }).setOrigin(0.5).setDepth(3);
+    this.trappedWorker = {
+      x: 1990, y: 605, interactionRadius: 110, prompt: 'PRESS E TO RESPOND', enabled: false,
+      interact: () => this.showWorkerChoice(),
+    };
+
+    this.exitMarker = {
+      x: 2360, y: 610, interactionRadius: 125, prompt: 'PRESS E TO ESCAPE THROUGH THE EAST GATE', enabled: false,
+      interact: () => this.beginEscape(),
+    };
   }
 
   createPlayer() {
@@ -189,6 +295,20 @@ export class MiningSettlementScene extends Phaser.Scene {
     this.player.setBounce(0);
     this.player.body.setSize(25, 38);
     this.player.body.setOffset(7, 6);
+  }
+
+  createMica() {
+    this.mica = createNPC(this, this.interactionManager, this.dialogueManager, {
+      name: 'Mica',
+      x: 610,
+      y: 607,
+      texture: 'mica',
+      dialogueId: 'mica-introduction',
+      dialogueData: micaDialogue,
+      interactionRadius: 105,
+      nameColor: '#e1b8c9',
+      onDialogueComplete: () => this.onMicaIntroductionComplete(),
+    });
   }
 
   createHud() {
@@ -212,6 +332,23 @@ export class MiningSettlementScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '11px', color: '#b7c0bd',
       backgroundColor: '#111820cc', padding: { x: 10, y: 8 },
     }).setOrigin(1, 0.5).setScrollFactor(0).setDepth(51);
+
+    this.nearbyPrompt = this.add.text(
+      VIEW_WIDTH / 2,
+      VIEW_HEIGHT - 95,
+      'PRESS E TO READ SIGN',
+      {
+        fontFamily: 'monospace',
+        fontSize: '15px',
+        color: '#f1d7a1',
+        backgroundColor: '#111820dd',
+        padding: { x: 14, y: 9 }
+      }
+    )
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(52)
+      .setVisible(false);
   }
 
   setupCamera() {
@@ -220,28 +357,213 @@ export class MiningSettlementScene extends Phaser.Scene {
     this.cameras.main.startFollow(this.player, true, 0.08, 0.08);
   }
 
-  update() {
-    if (!this.player || !this.keys) return;
+  createSystems() {
+    this.dialogueManager = new DialogueManager(this, (isActive) => {
+      this.gameState = isActive ? GAME_STATE.DIALOGUE : GAME_STATE.EXPLORING;
+      this.setMovementLocked(isActive);
+    });
+    this.interactionManager = new InteractionManager(
+      this.nearbyPrompt,
+      () => this.dialogueManager.isDialogueActive(),
+    );
+    this.interactionManager.registerInteractable(this.signpost);
+    this.interactionManager.registerInteractable(this.mechanism);
+    this.interactionManager.registerInteractable(this.trappedWorker);
+    this.interactionManager.registerInteractable(this.exitMarker);
+  }
+
+  createMissionSystems() {
+    this.objectiveTracker = new ObjectiveTracker(this);
+    this.missionManager = new MissionManager((event) => this.handleMissionEvent(event));
+    this.storyTriggers = new StoryTriggerSystem();
+    this.choiceSystem = new ChoiceSystem(this, (isActive) => {
+      if (isActive) {
+        this.gameState = GAME_STATE.INTERACTING;
+        this.setMovementLocked(true);
+      } else if (!this.dialogueManager?.isDialogueActive()) {
+        this.gameState = GAME_STATE.EXPLORING;
+        this.setMovementLocked(false);
+      }
+    });
+    this.cinematicController = new CinematicController(this, (locked) => this.setMovementLocked(locked));
+    this.sceneTransition = new SceneTransitionSystem(this);
+    this.storyTriggers.registerAreaTrigger({
+      id: 'maintenance-route-clue', x: 1450, y: 510, width: 360, height: 170,
+      condition: () => this.missionManager.getCurrentObjective() === 'activate-release',
+      onEnter: () => this.showStatus('The release mechanism is nearby. Stand beside its orange signal lamp and press E.'),
+    });
+    this.missionManager.startMission('great-escape', {
+      id: 'speak-mica', text: 'Speak with Mica in the work yard.',
+    });
+  }
+
+  restoreSavedProgress() {
+    if (!this.scene.settings.data?.loaded) return;
+    const savedMission = gameState.getState().story.currentMission;
+    if (!savedMission || savedMission.missionId !== 'great-escape') return;
+    this.missionManager.restoreState(savedMission);
+    const objective = savedMission.objectiveId;
+    if (['activate-release', 'worker-decision', 'reach-east-gate'].includes(objective)) {
+      this.mica.enabled = false; this.mechanism.enabled = objective === 'activate-release';
+      this.releaseGlow.setVisible(objective === 'activate-release'); this.releaseBeacon.setVisible(objective === 'activate-release');
+    }
+    if (['worker-decision', 'reach-east-gate'].includes(objective)) { this.exitGate.setVisible(false); this.exitGateLabel.setText('EAST ROUTE OPEN').setColor('#9fcf9b'); }
+    if (objective === 'worker-decision') this.trappedWorker.enabled = true;
+    if (objective === 'reach-east-gate') this.exitMarker.enabled = true;
+  }
+
+  handleMissionEvent(event) {
+    if (event.type === 'objective') this.objectiveTracker.showMission('Chapter One: The Great Escape', event.text);
+    if (event.type === 'complete') this.objectiveTracker.showCompletion('OBJECTIVE COMPLETE');
+    if (event.type === 'missionComplete') this.objectiveTracker.showCompletion('MISSION COMPLETE');
+    if (event.type === 'missionComplete') this.saveProgress();
+  }
+
+  onMicaIntroductionComplete() {
+    if (this.missionManager.getCurrentObjective() !== 'speak-mica') return;
+    this.missionManager.completeObjective('speak-mica');
+    this.storyTriggers.triggerOnce('mining-incident', () => {
+      this.showStatus('ALARM: A lower-mine machine has failed. The guards are distracted.');
+      this.mica.enabled = false;
+      this.mechanism.enabled = true;
+      this.releaseGlow.setVisible(true);
+      this.releaseBeacon.setVisible(true);
+      this.tweens.add({ targets: [this.releaseGlow, this.releaseBeacon], alpha: { from: 0.35, to: 1 }, yoyo: true, repeat: -1, duration: 650 });
+      this.missionManager.setObjective('activate-release', 'Follow the glowing amber beacon east and activate the escape release.');
+    });
+  }
+
+  activateReleaseMechanism() {
+    if (this.missionManager.getCurrentObjective() !== 'activate-release') return false;
+    this.mechanism.enabled = false;
+    this.releaseGlow.setVisible(false);
+    this.releaseBeacon.setVisible(false);
+    this.tweens.killTweensOf([this.releaseGlow, this.releaseBeacon]);
+    this.exitGate.setVisible(false);
+    this.exitGateLabel.setText('EAST ROUTE OPEN').setColor('#9fcf9b');
+    this.trappedWorker.enabled = true;
+    this.missionManager.completeObjective('activate-release');
+    this.missionManager.setObjective('worker-decision', 'A worker is trapped near the open route. Decide what to do.');
+    this.showStatus('The gate groans open. Someone calls for help ahead.');
+    return true;
+  }
+
+  showWorkerChoice() {
+    if (this.missionManager.getCurrentObjective() !== 'worker-decision') return false;
+    return this.choiceSystem.show({
+      title: 'A WORKER IS TRAPPED BENEATH THE RUBBLE',
+      options: [
+        { label: 'HELP THE WORKER — spend precious time clearing a path.' },
+        { label: 'ESCAPE NOW — leave before the guards return.' },
+      ],
+      onSelect: (index) => this.resolveWorkerChoice(index),
+    });
+  }
+
+  resolveWorkerChoice(index) {
+    storyState.trappedWorkerDecision = index === 0 ? 'helped' : 'escaped';
+    this.trappedWorker.enabled = false;
+    this.missionManager.completeObjective('worker-decision');
+    this.dialogueManager.startDialogue(
+      `worker-choice-${storyState.trappedWorkerDecision}`,
+      index === 0 ? workerHelpDialogue : workerLeaveDialogue,
+      () => this.finishWorkerDecision(),
+    );
+  }
+
+  finishWorkerDecision() {
+    this.missionManager.setObjective('reach-east-gate', 'Reach the open eastern gate with Mica.');
+    this.exitMarker.enabled = true;
+    this.showStatus(storyState.trappedWorkerDecision === 'helped'
+      ? 'The worker finds a safe gap in the rubble. The east gate is open.'
+      : 'Mica leads you toward the east gate before the guards return.');
+  }
+
+  beginEscape() {
+    if (this.missionManager.getCurrentObjective() !== 'reach-east-gate') return false;
+    this.exitMarker.enabled = false;
+    this.interactionManager.clearInteraction();
+    this.missionManager.completeObjective('reach-east-gate');
+    this.missionManager.completeMission('great-escape');
+    return this.cinematicController.playEscape({
+      mica: this.mica,
+      destinationX: 2390,
+      onComplete: () => this.sceneTransition.transitionTo('WildernessScene', { decision: storyState.trappedWorkerDecision }),
+    });
+  }
+
+  setMovementLocked(locked) {
+    this.movementLocked = locked;
+    if (locked && this.player?.body) {
+      this.player.setVelocity(0, 0);
+    }
+  }
+
+  updatePlayerMovement() {
+    if (this.movementLocked) {
+      this.player.setVelocityX(0);
+      return;
+    }
 
     const left = this.keys.left.isDown || this.keys.leftArrow.isDown;
     const right = this.keys.right.isDown || this.keys.rightArrow.isDown;
     let direction = 0;
     if (left) direction -= 1;
     if (right) direction += 1;
-
     this.player.setVelocityX(direction * PLAYER_SPEED);
     if (direction < 0) this.player.setFlipX(true);
     if (direction > 0) this.player.setFlipX(false);
 
     const jumpPressed = Phaser.Input.Keyboard.JustDown(this.keys.jump)
       || Phaser.Input.Keyboard.JustDown(this.keys.upArrow);
-    if (jumpPressed && this.player.body.blocked.down) {
-      this.player.setVelocityY(-JUMP_SPEED);
+    if (jumpPressed && this.player.body.blocked.down) this.player.setVelocityY(-JUMP_SPEED);
+  }
+
+  shutdown() {
+    this.dialogueManager?.destroy();
+    this.interactionManager?.destroy();
+    this.choiceSystem?.destroy();
+    this.objectiveTracker?.destroy();
+    this.pauseMenu?.destroy();
+  }
+
+  saveProgress() {
+    gameState.updateFromScene('MiningSettlementScene', this.player, this.missionManager, 'work-yard');
+    const saved = saveManager.saveGame(); if (saved) this.showStatus('GAME SAVED'); return saved;
+  }
+
+  returnToMenu() { gameState.updateFromScene('MiningSettlementScene', this.player, this.missionManager, 'work-yard'); this.scene.start('MainMenuScene'); }
+  openSettings() { gameState.updateFromScene('MiningSettlementScene', this.player, this.missionManager, 'work-yard'); this.scene.start('SettingsScene', { returnScene: 'MiningSettlementScene' }); }
+
+  update() {
+    if (!this.player || !this.keys) return;
+    if (this.pauseMenu?.update()) return;
+
+    if (this.dialogueManager.isDialogueActive()) {
+      this.updatePlayerMovement();
+      if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.dialogueManager.advanceDialogue();
+      return;
     }
+
+    if (this.choiceSystem.active || this.cinematicController.active) {
+      if (this.choiceSystem.active && Phaser.Input.Keyboard.JustDown(this.keys.choiceOne)) this.choiceSystem.choose(0);
+      if (this.choiceSystem.active && Phaser.Input.Keyboard.JustDown(this.keys.choiceTwo)) this.choiceSystem.choose(1);
+      return;
+    }
+
+    this.updatePlayerMovement();
 
     if (!this.hasShownWelcome && this.player.x > 390) {
       this.hasShownWelcome = true;
       this.showStatus('The work yard stretches farther than you expected. Keep exploring.');
+    }
+
+    this.storyTriggers.update(this.player);
+    this.interactionManager.updateInteraction(this.player);
+    if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) {
+      this.gameState = GAME_STATE.INTERACTING;
+      this.interactionManager.interact(this.player);
+      if (!this.dialogueManager.isDialogueActive()) this.gameState = GAME_STATE.EXPLORING;
     }
   }
 

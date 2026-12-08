@@ -1,5 +1,11 @@
 import Phaser from 'phaser';
 import { MiningSettlementScene } from './scenes/MiningSettlementScene.js';
+import { WildernessScene } from './scenes/WildernessScene.js';
+import { AncientRuinsScene } from './scenes/AncientRuinsScene.js';
+import { MainMenuScene } from './scenes/MainMenuScene.js';
+import { SaveSlotScene } from './scenes/SaveSlotScene.js';
+import { SettingsScene } from './scenes/SettingsScene.js';
+import { CreditsScene } from './scenes/CreditsScene.js';
 import './style.css';
 
 const gameConfig = {
@@ -24,7 +30,7 @@ const gameConfig = {
       debug: false,
     },
   },
-  scene: [MiningSettlementScene],
+  scene: [MainMenuScene, SaveSlotScene, SettingsScene, CreditsScene, MiningSettlementScene, WildernessScene, AncientRuinsScene],
 };
 
 new Phaser.Game(gameConfig);
