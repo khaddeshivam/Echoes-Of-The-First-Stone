@@ -50,7 +50,9 @@ export class InteractionManager {
 
   interact(player) {
     if (this.isInteractionBlocked() || !this.isInteractableNow(this.activeTarget)) return false;
-    return this.activeTarget.interact(player) !== false;
+    const interacted = this.activeTarget.interact(player) !== false;
+    if (interacted) this.clearInteraction();
+    return interacted;
   }
 
   clearInteraction() {

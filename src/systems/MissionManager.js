@@ -4,6 +4,7 @@ export class MissionManager {
     this.onChange = onChange;
     this.missionId = null;
     this.objectiveId = null;
+    this.objectiveText = '';
     this.completedObjectives = new Set();
     this.completedMissions = new Set();
   }
@@ -18,6 +19,7 @@ export class MissionManager {
   setObjective(objectiveId, text) {
     if (!this.missionId || this.objectiveId === objectiveId) return false;
     this.objectiveId = objectiveId;
+    this.objectiveText = text;
     this.onChange({ type: 'objective', missionId: this.missionId, objectiveId, text });
     return true;
   }
@@ -39,11 +41,11 @@ export class MissionManager {
     return true;
   }
 
-  exportState() { return { missionId: this.missionId, objectiveId: this.objectiveId, completedObjectives: [...this.completedObjectives], completedMissions: [...this.completedMissions] }; }
+  exportState() { return { missionId: this.missionId, objectiveId: this.objectiveId, objectiveText: this.objectiveText, completedObjectives: [...this.completedObjectives], completedMissions: [...this.completedMissions] }; }
 
   restoreState(snapshot) {
     if (!snapshot?.missionId) return false;
-    this.missionId = snapshot.missionId; this.objectiveId = snapshot.objectiveId || null;
+    this.missionId = snapshot.missionId; this.objectiveId = snapshot.objectiveId || null; this.objectiveText = snapshot.objectiveText || '';
     this.completedObjectives = new Set(snapshot.completedObjectives || []); this.completedMissions = new Set(snapshot.completedMissions || []);
     return true;
   }

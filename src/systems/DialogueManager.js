@@ -53,7 +53,12 @@ export class DialogueManager {
   isDialogueActive() { return this.dialogueId !== null; }
 
   destroy() {
-    this.endDialogue();
+    // Scene shutdown is not a player-completed dialogue. Do not fire callbacks
+    // that might mutate a scene which is already being removed.
+    this.ui.hide();
+    this.dialogueId = null;
+    this.dialogueData = [];
+    this.onComplete = null;
     this.ui.destroy();
   }
 

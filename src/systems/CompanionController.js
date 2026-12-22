@@ -7,6 +7,11 @@ export class CompanionController {
     this.speed = speed;
     this.jumpSpeed = jumpSpeed;
     this.enabled = true;
+    this.interest = null;
+  }
+
+  showInterest(x, { duration = 1800, stopDistance = 20 } = {}) {
+    this.interest = { x, until: Date.now() + duration, stopDistance };
   }
 
   update(isBlocked = false) {
@@ -15,6 +20,18 @@ export class CompanionController {
       return;
     }
 
+    if (this.interest && Date.now() < this.interest.until && Math.abs(this.player.x - this.interest.x) < 240) {
+      const interestDistance = this.interest.x - this.companion.x;
+      if (Math.abs(interestDistance) > this.interest.stopDistance) {
+        const interestDirection = Math.sign(interestDistance);
+        this.companion.setVelocityX(interestDirection * Math.min(this.speed, 115));
+        this.companion.setFlipX(interestDirection < 0);
+        return;
+      }
+      this.companion.setVelocityX(0);
+      return;
+    }
+    this.interest = null;
     const distance = this.player.x - this.companion.x;
     if (Math.abs(distance) <= this.followDistance) {
       this.companion.setVelocityX(0);

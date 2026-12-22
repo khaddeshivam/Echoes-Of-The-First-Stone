@@ -55,7 +55,10 @@ export class GameStateManager {
     this.state.world.checkpointId = checkpointId || this.state.world.checkpointId;
     this.state.story.currentChapter = chapterForScene[sceneKey] || this.state.story.currentChapter;
     if (player) this.state.player.position = { x: Math.round(player.x), y: Math.round(player.y) };
-    if (mission) this.state.story.currentMission = mission.exportState?.() || null;
+    if (mission) {
+      this.state.story.currentMission = mission.exportState?.() || null;
+      this.state.story.completedMissions = this.state.story.currentMission?.completedMissions || [];
+    }
     this.state.story.decisions = { trappedWorkerDecision: storyState.trappedWorkerDecision };
     this.state.story.runtime = cloneStory();
     return this.getState();
