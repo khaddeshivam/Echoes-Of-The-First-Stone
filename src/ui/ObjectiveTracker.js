@@ -12,6 +12,7 @@ export class ObjectiveTracker {
     this.missionText.setText(name.toUpperCase());
     this.objectiveText.setText(objective);
     this.container.setVisible(true);
+    this.feedbackText.setVisible(false);
   }
 
   showCompletion(message = 'OBJECTIVE COMPLETE') {

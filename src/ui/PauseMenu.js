@@ -15,16 +15,16 @@ export class PauseMenu {
     this.container.add([veil, panel, title, ...items, this.message]);
   }
   toggle() { return this.active ? this.close() : this.open(); }
-  open() { this.active = true; this.container.setVisible(true); this.scene.physics.pause(); return true; }
-  close() { this.active = false; this.container.setVisible(false); this.scene.physics.resume(); return true; }
-  update() {
+  open() { this.active = true; this.returnConfirmation = false; this.message.setText(''); this.container.setVisible(true); this.scene.physics.pause(); return true; }
+  close() { this.active = false; this.returnConfirmation = false; this.container.setVisible(false); this.scene.physics.resume(); return true; }
+  update(canOpen = true) {
     const escape = Phaser.Input.Keyboard.JustDown(this.keys.escape);
-    if (escape) { this.toggle(); return true; }
+    if (escape && (this.active || canOpen)) { this.toggle(); return true; }
     if (!this.active) return false;
     if (Phaser.Input.Keyboard.JustDown(this.keys.one)) { this.close(); return true; }
     if (Phaser.Input.Keyboard.JustDown(this.keys.two)) { this.message.setText(this.onSave?.() ? 'GAME SAVED' : 'SELECT A SAVE SLOT FROM THE MAIN MENU'); return true; }
-    if (Phaser.Input.Keyboard.JustDown(this.keys.three)) { this.onSettings?.(); return true; }
-    if (Phaser.Input.Keyboard.JustDown(this.keys.four)) { if (!this.returnConfirmation) { this.returnConfirmation = true; this.message.setText('PRESS 4 AGAIN TO RETURN TO MAIN MENU'); return true; } this.onReturnToMenu?.(); return true; }
+    if (Phaser.Input.Keyboard.JustDown(this.keys.three)) { this.close(); this.onSettings?.(); return true; }
+    if (Phaser.Input.Keyboard.JustDown(this.keys.four)) { if (!this.returnConfirmation) { this.returnConfirmation = true; this.message.setText('PRESS 4 AGAIN TO RETURN TO MAIN MENU'); return true; } this.close(); this.onReturnToMenu?.(); return true; }
     return true;
   }
   destroy() { this.container.destroy(true); }
