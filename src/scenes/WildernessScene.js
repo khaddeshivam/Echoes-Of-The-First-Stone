@@ -121,6 +121,9 @@ export class WildernessScene extends Phaser.Scene {
     for (let x = 1465; x <= 1555; x += 18) this.add.triangle(x, 570, 0, 36, 12, 0, 24, 36, 0x477a55).setDepth(3);
     this.add.rectangle(2650, 615, 58, 32, 0x6b523d).setStrokeStyle(3, 0x2d302c).setDepth(3);
     this.add.text(2650, 565, 'OLD PACK', { fontFamily: 'monospace', fontSize: '10px', color: '#d5bb80' }).setOrigin(0.5).setDepth(4);
+    this.add.circle(1900, 602, 108, 0x547b55, 0.28).setDepth(-1);
+    this.add.text(1900, 530, 'HIDDEN CLEARING', { fontFamily: 'monospace', fontSize: '10px', color: '#a9c9ad' }).setOrigin(0.5).setDepth(4);
+    this.add.rectangle(1900, 612, 46, 54, 0x657064).setStrokeStyle(3, 0x303a37).setDepth(3);
   }
 
   drawCamp() {
@@ -160,6 +163,7 @@ export class WildernessScene extends Phaser.Scene {
     this.registerDiscovery({ id: 'stone-formation', x: 875, y: 610, prompt: 'PRESS E TO EXAMINE ANCIENT STONES', dialogue: stoneDialogue, reward: 'You trace an unfamiliar symbol into your field notes.' });
     this.registerDiscovery({ id: 'fern-cave', x: 1510, y: 610, prompt: 'PRESS E TO EXPLORE FERN CAVE', dialogue: caveDialogue, reward: 'You discover a hidden route through the ferns.' });
     this.registerDiscovery({ id: 'abandoned-pack', x: 2650, y: 610, prompt: 'PRESS E TO EXAMINE OLD PACK', dialogue: abandonedPackDialogue, reward: 'A torn trail map hints at a forgotten eastern route.' });
+    this.registerDiscovery({ id: 'hidden-clearing', x: 1900, y: 610, prompt: 'PRESS E TO READ THE WEATHERED WAYMARK', dialogue: [{ speaker: 'MICA', text: 'This clearing was kept hidden on purpose.' }, { speaker: 'KERN', text: 'The mark points east — toward ruins, not a road.' }], reward: 'A concealed waymark confirms the eastern ruins route.', micaInterest: 1900 });
     this.camp = { x: 3040, y: 610, interactionRadius: 130, prompt: 'PRESS E TO REST AT CAMP', enabled: true, interact: () => this.restAtCamp() }; this.interactionManager.registerInteractable(this.camp);
     this.add.rectangle(3170, 565, 46, 155, 0x3c564f).setStrokeStyle(4, 0x8ebbad).setDepth(3);
     this.add.text(3170, 460, 'RUINS BELOW', { fontFamily: 'monospace', fontSize: '11px', color: '#c7e5da', fontStyle: 'bold' }).setOrigin(0.5).setDepth(4);
@@ -177,16 +181,17 @@ export class WildernessScene extends Phaser.Scene {
     if (!this.scene.settings.data?.loaded) return;
     const savedMission = gameState.getState().story.currentMission;
     if (savedMission?.missionId === 'lost-traveller') this.sideMission.restoreState(savedMission);
+    if (savedMission?.missionId === 'lost-traveller' && savedMission.objectiveText) this.objectiveTracker.showMission('SIDE MISSION: THE LOST TRAVELLER', savedMission.objectiveText);
     const travellerState = storyState.wilderness.lostTraveller;
     if (travellerState === 'accepted') { this.satchel.enabled = true; this.compassMarker.setVisible(true); }
     if (travellerState === 'found') this.traveller.prompt = 'PRESS E TO RETURN BRASS COMPASS';
   }
 
-  registerDiscovery({ id, x, y, prompt, dialogue, reward }) {
+  registerDiscovery({ id, x, y, prompt, dialogue, reward, micaInterest = x }) {
     const target = { x, y, interactionRadius: 105, prompt, enabled: !storyState.wilderness.discoveries.has(id), interact: () => {
       if (storyState.wilderness.discoveries.has(id)) return false;
       storyState.wilderness.discoveries.add(id); target.enabled = false;
-      this.dialogueManager.startDialogue(`discovery-${id}`, dialogue, () => this.showStatus(`DISCOVERY: ${reward}`)); return true;
+      this.dialogueManager.startDialogue(`discovery-${id}`, dialogue, () => { this.companionController.showInterest(micaInterest); this.showStatus(`DISCOVERY: ${reward}`); }); return true;
     }};
     this.interactionManager.registerInteractable(target);
   }
@@ -202,7 +207,7 @@ export class WildernessScene extends Phaser.Scene {
 
   update() {
     if (!this.keys) return;
-    if (this.pauseMenu?.update()) return;
+    if (this.pauseMenu?.update(!this.dialogueManager.isDialogueActive() && !this.choiceSystem.active)) return;
     if (this.choiceSystem.active) { if (Phaser.Input.Keyboard.JustDown(this.keys.choiceOne)) this.choiceSystem.choose(0); if (Phaser.Input.Keyboard.JustDown(this.keys.choiceTwo)) this.choiceSystem.choose(1); this.companionController.update(true); return; }
     if (this.dialogueManager.isDialogueActive()) { if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.dialogueManager.advanceDialogue(); this.companionController.update(true); return; }
     this.updatePlayerMovement(); this.companionController.update(this.movementLocked); this.storyTriggers.update(this.player); this.micaLabel.setPosition(this.mica.x, this.mica.y - 42);
@@ -252,10 +257,15 @@ export class WildernessScene extends Phaser.Scene {
     this.traveller.prompt = 'PRESS E TO SPEAK WITH TRAVELLER';
     this.sideMission.completeObjective('return-compass');
     this.sideMission.completeMission('lost-traveller');
+    this.saveProgress();
     this.showStatus('SIDE MISSION COMPLETE: The traveller gives you a marked trail token.');
   }
-  enterRuins() { return this.sceneTransition.transitionTo('AncientRuinsScene'); }
-  restAtCamp() { if (storyState.wilderness.campRested) return this.dialogueManager.startDialogue('camp-repeat', [{ speaker: 'MICA', text: 'The fire is warm. We should remember this place.' }]); storyState.wilderness.campRested = true; return this.dialogueManager.startDialogue('camp-rest', campDialogue, () => { this.saveProgress(); this.showStatus('CAMP RESTED: Progress saved at the campfire.'); }); }
+  enterRuins() {
+    gameState.updateFromScene('AncientRuinsScene', { x: 155, y: 590 }, null, 'ruins-entrance');
+    saveManager.saveGame();
+    return this.sceneTransition.transitionTo('AncientRuinsScene');
+  }
+  restAtCamp() { if (storyState.wilderness.campRested) return this.dialogueManager.startDialogue('camp-repeat', [{ speaker: 'MICA', text: 'The fire is warm. We should remember this place.' }]); storyState.wilderness.campRested = true; return this.dialogueManager.startDialogue('camp-rest', campDialogue, () => { this.companionController.showInterest(2990, { duration: 2600 }); this.saveProgress(); this.showStatus('CAMP RESTED: Progress saved at the campfire.'); }); }
   handleSideMissionEvent(event) { if (event.type === 'objective') this.objectiveTracker.showMission('SIDE MISSION: THE LOST TRAVELLER', event.text); if (event.type === 'complete') this.objectiveTracker.showCompletion('SIDE OBJECTIVE COMPLETE'); if (event.type === 'missionComplete') this.objectiveTracker.showCompletion('SIDE MISSION COMPLETE'); }
   showStatus(message) { this.statusText.setText(message); }
   saveProgress() { gameState.updateFromScene('WildernessScene', this.player, this.sideMission, 'wayfarer-camp'); const saved = saveManager.saveGame(); if (saved) this.showStatus('GAME SAVED'); return saved; }

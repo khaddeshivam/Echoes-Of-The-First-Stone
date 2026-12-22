@@ -156,6 +156,7 @@ export class AncientRuinsScene extends Phaser.Scene {
     const savedMission = gameState.getState().story.currentMission;
     if (savedMission?.missionId !== 'first-ancient-ruins') return;
     this.mission.restoreState(savedMission);
+    if (savedMission.objectiveText) this.objectiveTracker.showMission('CHAPTER: THE FIRST ANCIENT RUINS', savedMission.objectiveText);
     const objective = savedMission.objectiveId;
     if (['align-stones', 'enter-central', 'awaken-core'].includes(objective)) { this.pressurePlate.active = true; this.plateVisual.setFillStyle(0x9fcfca); this.openDoor('inner-door'); }
     if (['enter-central', 'awaken-core'].includes(objective)) this.openDoor('central-door');
@@ -168,7 +169,7 @@ export class AncientRuinsScene extends Phaser.Scene {
 
   update() {
     if (!this.keys) return;
-    if (this.pauseMenu?.update()) return;
+    if (this.pauseMenu?.update(!this.dialogueManager.isDialogueActive() && !this.memoryManager.active)) return;
     if (this.memoryManager.active) { if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.endMemoryFragment(); this.companionController.update(true); return; }
     if (this.dialogueManager.isDialogueActive()) { if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.dialogueManager.advanceDialogue(); this.companionController.update(true); return; }
     this.updatePlayerMovement(); this.companionController.update(this.movementLocked); this.micaLabel.setPosition(this.mica.x, this.mica.y - 42);

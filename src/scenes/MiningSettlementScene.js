@@ -402,6 +402,7 @@ export class MiningSettlementScene extends Phaser.Scene {
     const savedMission = gameState.getState().story.currentMission;
     if (!savedMission || savedMission.missionId !== 'great-escape') return;
     this.missionManager.restoreState(savedMission);
+    if (savedMission.objectiveText) this.objectiveTracker.showMission('CHAPTER ONE: THE GREAT ESCAPE', savedMission.objectiveText);
     const objective = savedMission.objectiveId;
     if (['activate-release', 'worker-decision', 'reach-east-gate'].includes(objective)) {
       this.mica.enabled = false; this.mechanism.enabled = objective === 'activate-release';
@@ -488,7 +489,11 @@ export class MiningSettlementScene extends Phaser.Scene {
     return this.cinematicController.playEscape({
       mica: this.mica,
       destinationX: 2390,
-      onComplete: () => this.sceneTransition.transitionTo('WildernessScene', { decision: storyState.trappedWorkerDecision }),
+      onComplete: () => {
+        gameState.updateFromScene('WildernessScene', { x: 180, y: 590 }, null, 'forest-trail');
+        saveManager.saveGame();
+        this.sceneTransition.transitionTo('WildernessScene', { decision: storyState.trappedWorkerDecision });
+      },
     });
   }
 
@@ -537,7 +542,7 @@ export class MiningSettlementScene extends Phaser.Scene {
 
   update() {
     if (!this.player || !this.keys) return;
-    if (this.pauseMenu?.update()) return;
+    if (this.pauseMenu?.update(!this.dialogueManager.isDialogueActive() && !this.choiceSystem.active && !this.cinematicController.active)) return;
 
     if (this.dialogueManager.isDialogueActive()) {
       this.updatePlayerMovement();
