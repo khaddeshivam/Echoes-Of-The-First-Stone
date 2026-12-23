@@ -2,11 +2,13 @@ import Phaser from 'phaser';
 import { gameState } from '../systems/GameStateManager.js';
 import { saveManager } from '../systems/SaveManager.js';
 import { drawForestMenu, makeMenuButton, MENU } from '../ui/MenuTheme.js';
+import wildernessBackdrop from '../assets/backgrounds/wilderness-ruins-v1.png';
 
 export class MainMenuScene extends Phaser.Scene {
   constructor() { super('MainMenuScene'); }
+  preload() { if (!this.textures.exists('wilderness-ruins-backdrop')) this.load.image('wilderness-ruins-backdrop', wildernessBackdrop); }
   create() {
-    drawForestMenu(this, 'A QUIET ADVENTURE THROUGH STONE AND MEMORY');
+    drawForestMenu(this, 'A QUIET ADVENTURE THROUGH STONE AND MEMORY', 'wilderness-ruins-backdrop');
     const latest = saveManager.getLatestSave();
     this.status = this.add.text(640, 590, latest ? `LATEST: SLOT ${latest.slotId}  •  CHAPTER ${latest.story.currentChapter}` : 'NO SAVES YET — BEGIN A NEW JOURNEY', { fontFamily: 'monospace', fontSize: '12px', color: MENU.muted }).setOrigin(0.5);
     const items = [

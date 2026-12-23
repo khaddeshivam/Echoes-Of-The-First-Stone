@@ -4,9 +4,10 @@ export class DialogueUI {
   constructor(scene) {
     this.container = scene.add.container(0, 0).setScrollFactor(0).setDepth(100).setVisible(false);
 
-    const shadow = scene.add.rectangle(640, PANEL_Y, 1190, 220, 0x070b0f, 0.94)
-      .setStrokeStyle(3, 0x947b4e);
-    const namePlate = scene.add.rectangle(118, 466, 210, 42, 0x947b4e);
+    const shadow = scene.add.rectangle(640, PANEL_Y, 1190, 220, 0x09151a, 0.96)
+      .setStrokeStyle(3, 0x8ca99e);
+    const accent = scene.add.rectangle(640, 458, 1125, 4, 0xd5aa64, 0.9);
+    const namePlate = scene.add.rectangle(118, 466, 210, 42, 0xd5aa64);
     this.nameText = scene.add.text(118, 466, '', {
       fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#151b20',
     }).setOrigin(0.5);
@@ -15,10 +16,10 @@ export class DialogueUI {
       lineSpacing: 8,
     });
     this.advanceText = scene.add.text(1205, 650, 'E  NEXT', {
-      fontFamily: 'monospace', fontSize: '13px', color: '#d5bb80',
+      fontFamily: 'monospace', fontSize: '13px', color: '#aee0d2',
     }).setOrigin(1, 1);
 
-    this.container.add([shadow, namePlate, this.nameText, this.dialogueText, this.advanceText]);
+    this.container.add([shadow, accent, namePlate, this.nameText, this.dialogueText, this.advanceText]);
   }
 
   show(line, isLastLine) {

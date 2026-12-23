@@ -2,8 +2,9 @@ import Phaser from 'phaser';
 
 export const MENU = { width: 1280, height: 720, panel: 0x0b161b, gold: '#e7c988', pale: '#eef3df', muted: '#91aaa1', accent: '#87c6b8' };
 
-export function drawForestMenu(scene, subtitle = '') {
+export function drawForestMenu(scene, subtitle = '', backdropKey = null) {
   scene.add.rectangle(640, 360, 1280, 720, 0x102d31).setDepth(-30);
+  if (backdropKey && scene.textures.exists(backdropKey)) scene.add.image(640, 360, backdropKey).setDisplaySize(1280, 720).setAlpha(0.64).setDepth(-29);
   scene.add.circle(640, 200, 245, 0x4faca4, 0.4).setDepth(-29);
   scene.add.rectangle(640, 480, 1280, 280, 0x1b3b35).setDepth(-28);
   const trees = scene.add.graphics().setDepth(-25);
@@ -14,7 +15,7 @@ export function drawForestMenu(scene, subtitle = '') {
     trees.fillTriangle(x, 80 + (index % 2) * 55, x - 115, 470, x + 115, 470);
     trees.fillTriangle(x, 175 + (index % 2) * 45, x - 135, 570, x + 135, 570);
   });
-  scene.add.rectangle(640, 350, 680, 560, 0x071016, 0.48).setStrokeStyle(2, 0x718d80, 0.55).setDepth(-10);
+  scene.add.rectangle(640, 350, 680, 560, 0x071016, 0.64).setStrokeStyle(2, 0x91b9aa, 0.68).setDepth(-10);
   scene.add.text(640, 124, 'ECHOES', { fontFamily: 'Georgia, serif', fontSize: '60px', fontStyle: 'bold', color: MENU.gold, stroke: '#172025', strokeThickness: 7 }).setOrigin(0.5);
   scene.add.text(640, 183, 'OF THE FIRST STONE', { fontFamily: 'Georgia, serif', fontSize: '28px', color: MENU.pale, letterSpacing: 5 }).setOrigin(0.5);
   if (subtitle) scene.add.text(640, 225, subtitle, { fontFamily: 'monospace', fontSize: '12px', color: MENU.muted, letterSpacing: 2 }).setOrigin(0.5);
