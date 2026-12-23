@@ -13,6 +13,8 @@ import { ObjectiveTracker } from '../ui/ObjectiveTracker.js';
 import { gameState } from '../systems/GameStateManager.js';
 import { saveManager } from '../systems/SaveManager.js';
 import { PauseMenu } from '../ui/PauseMenu.js';
+import { ensureCharacterTextures, updateCharacterVisual } from '../systems/PixelArtVisuals.js';
+import miningBackdrop from '../assets/backgrounds/mining-yard-v1.png';
 
 const WORLD_WIDTH = 2600;
 const VIEW_WIDTH = 1280;
@@ -46,6 +48,12 @@ export class MiningSettlementScene extends Phaser.Scene {
     this.releaseBeacon = null;
     this.releaseGlow = null;
     this.hasShownWelcome = false;
+  }
+
+  preload() {
+    if (!this.textures.exists('mining-yard-backdrop')) {
+      this.load.image('mining-yard-backdrop', miningBackdrop);
+    }
   }
 
   create() {
@@ -84,7 +92,8 @@ export class MiningSettlementScene extends Phaser.Scene {
   }
 
   createTextures() {
-    if (this.textures.exists('kern')) return;
+    ensureCharacterTextures(this);
+    if (this.textures.exists('ground-tile')) return;
 
     const kern = this.make.graphics({ x: 0, y: 0, add: false });
     // A temporary stone-golem placeholder. We will replace this with proper art later.
@@ -138,6 +147,18 @@ export class MiningSettlementScene extends Phaser.Scene {
   }
 
   createWorld() {
+    // A slow parallax plate gives the work yard depth without affecting the
+    // collision layout or the existing puzzle landmarks.
+    this.miningBackdrop = this.add.tileSprite(
+      WORLD_WIDTH / 2,
+      VIEW_HEIGHT / 2,
+      WORLD_WIDTH,
+      VIEW_HEIGHT,
+      'mining-yard-backdrop',
+    // The panorama is the primary art layer. Legacy geometric placeholders
+    // remain behind it only where they still provide a useful silhouette.
+    ).setDepth(-0.5).setAlpha(0.9);
+
     // Distant rock silhouettes.
     this.add.rectangle(WORLD_WIDTH / 2, 280, WORLD_WIDTH, 560, 0x28343b).setDepth(-20);
     const ridge = this.add.graphics().setDepth(-19);
@@ -180,6 +201,7 @@ export class MiningSettlementScene extends Phaser.Scene {
     this.addPlatform(1510, 475, 180, 24);
     this.addPlatform(1870, 535, 230, 24);
 
+    this.createAtmosphere();
     this.createWorkBuildings();
     this.createEnvironmentDetails();
     this.createEscapeRoute();
@@ -208,6 +230,24 @@ export class MiningSettlementScene extends Phaser.Scene {
     this.add.rectangle(2100, 495, 300, 310, 0x2b3539).setDepth(-4);
     this.add.triangle(2100, 315, 0, 180, 150, 0, 300, 180, 0x20292e).setDepth(-4);
     this.add.rectangle(2100, 540, 82, 220, 0x141c21).setDepth(-3);
+  }
+
+  createAtmosphere() {
+    const haze = this.add.graphics().setDepth(-18);
+    haze.fillStyle(0x65828a, 0.12);
+    [90, 520, 980, 1460, 1970, 2370].forEach((x, index) => haze.fillEllipse(x, 430 + (index % 2) * 35, 360, 80));
+    // Distant rooflines, cables, and scaffold silhouettes give the yard a lived-in industrial depth.
+    [160, 570, 1290, 1750, 2250].forEach((x, index) => {
+      this.add.rectangle(x, 430, 150 + index * 8, 8, 0x1a262b).setDepth(-10);
+      this.add.rectangle(x - 55, 485, 7, 112, 0x1c292d).setDepth(-10);
+      this.add.rectangle(x + 55, 485, 7, 112, 0x1c292d).setDepth(-10);
+      this.add.circle(x + 38, 449, 12, 0xd8a85f, 0.12).setDepth(-9);
+    });
+    const motes = this.add.graphics().setDepth(-8);
+    for (let i = 0; i < 34; i += 1) {
+      const x = 80 + (i * 173) % WORLD_WIDTH; const y = 180 + (i * 71) % 380;
+      motes.fillStyle(i % 4 === 0 ? 0xd9ae69 : 0x8fa6a2, i % 4 === 0 ? 0.45 : 0.18); motes.fillRect(x, y, 2, 2);
+    }
   }
 
   createEnvironmentDetails() {
@@ -289,12 +329,12 @@ export class MiningSettlementScene extends Phaser.Scene {
   }
 
   createPlayer() {
-    this.player = this.physics.add.sprite(230, 590, 'kern');
+    this.player = this.physics.add.sprite(230, 590, 'kern-idle');
     this.player.setDepth(5);
     this.player.setCollideWorldBounds(true);
     this.player.setBounce(0);
     this.player.body.setSize(25, 38);
-    this.player.body.setOffset(7, 6);
+    this.player.body.setOffset(11, 10);
   }
 
   createMica() {
@@ -302,7 +342,7 @@ export class MiningSettlementScene extends Phaser.Scene {
       name: 'Mica',
       x: 610,
       y: 607,
-      texture: 'mica',
+      texture: 'mica-idle',
       dialogueId: 'mica-introduction',
       dialogueData: micaDialogue,
       interactionRadius: 105,
@@ -318,7 +358,7 @@ export class MiningSettlementScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '17px', color: '#e8d5ad',
       fontStyle: 'bold', letterSpacing: 2,
     }).setScrollFactor(0).setDepth(51);
-    this.add.text(29, 43, 'CHAPTER 01  /  THE WORK YARD  /  PROTOTYPE', {
+    this.add.text(29, 43, 'CHAPTER 01  /  THE WORK YARD', {
       fontFamily: 'monospace', fontSize: '10px', color: '#91a0a4',
       letterSpacing: 1,
     }).setScrollFactor(0).setDepth(51);
@@ -522,6 +562,7 @@ export class MiningSettlementScene extends Phaser.Scene {
     const jumpPressed = Phaser.Input.Keyboard.JustDown(this.keys.jump)
       || Phaser.Input.Keyboard.JustDown(this.keys.upArrow);
     if (jumpPressed && this.player.body.blocked.down) this.player.setVelocityY(-JUMP_SPEED);
+    updateCharacterVisual(this.player, 'kern');
   }
 
   shutdown() {
@@ -557,6 +598,7 @@ export class MiningSettlementScene extends Phaser.Scene {
     }
 
     this.updatePlayerMovement();
+    if (this.miningBackdrop) this.miningBackdrop.tilePositionX = this.cameras.main.scrollX * 0.11;
 
     if (!this.hasShownWelcome && this.player.x > 390) {
       this.hasShownWelcome = true;

@@ -15,6 +15,8 @@ import { ObjectiveTracker } from '../ui/ObjectiveTracker.js';
 import { gameState } from '../systems/GameStateManager.js';
 import { saveManager } from '../systems/SaveManager.js';
 import { PauseMenu } from '../ui/PauseMenu.js';
+import { ensureCharacterTextures, updateCharacterVisual } from '../systems/PixelArtVisuals.js';
+import ruinsBackdrop from '../assets/backgrounds/ancient-ruins-v1.png';
 
 const WORLD_WIDTH = 3500;
 const VIEW_WIDTH = 1280;
@@ -25,6 +27,12 @@ const JUMP_SPEED = 470;
 /** Four connected ruin chambers in one backtrackable exploration scene. */
 export class AncientRuinsScene extends Phaser.Scene {
   constructor() { super('AncientRuinsScene'); this.movementLocked = false; }
+
+  preload() {
+    if (!this.textures.exists('ancient-ruins-backdrop')) {
+      this.load.image('ancient-ruins-backdrop', ruinsBackdrop);
+    }
+  }
 
   create() {
     this.physics.world.setBounds(0, 0, WORLD_WIDTH, VIEW_HEIGHT);
@@ -39,6 +47,7 @@ export class AncientRuinsScene extends Phaser.Scene {
   }
 
   createTextures() {
+    ensureCharacterTextures(this);
     // Permit direct scene launches during development, before an earlier scene
     // has generated the shared character textures.
     if (!this.textures.exists('kern')) this.makeCharacterTexture('kern', 0x7d8588, 0x596366);
@@ -61,6 +70,15 @@ export class AncientRuinsScene extends Phaser.Scene {
 
   createWorld() {
     this.add.rectangle(WORLD_WIDTH / 2, 300, WORLD_WIDTH, 600, 0x101d24).setDepth(-30);
+    this.ruinsBackdrop = this.add.tileSprite(
+      WORLD_WIDTH / 2,
+      VIEW_HEIGHT / 2,
+      WORLD_WIDTH,
+      VIEW_HEIGHT,
+      'ancient-ruins-backdrop',
+    // The panorama sits above legacy colour-block scaffolding but behind
+    // doors, columns, puzzle props, and the playable route.
+    ).setDepth(-10).setAlpha(0.9);
     this.drawRuinsBackdrop();
     this.ground = this.physics.add.staticGroup();
     for (let x = 0; x < WORLD_WIDTH; x += 64) this.ground.create(x + 32, 664, 'ruin-ground').refreshBody();
@@ -74,6 +92,14 @@ export class AncientRuinsScene extends Phaser.Scene {
     background.fillStyle(0x263b3d, 1);
     for (let x = 0; x < WORLD_WIDTH; x += 220) background.fillRect(x + 20, 255 + (x % 3) * 18, 135, 315);
     for (let x = 100; x < WORLD_WIDTH; x += 260) this.add.circle(x, 245, 38, 0x5eb8aa, 0.08).setDepth(-20);
+    for (let x = 190; x < WORLD_WIDTH; x += 310) {
+      this.add.rectangle(x, 255, 4, 150, 0x344d48, 0.75).setDepth(-19);
+      this.add.triangle(x + 9, 340, 0, 18, 14, 0, 24, 18, 0x45685c, 0.8).setDepth(-18);
+    }
+    const runes = this.add.graphics().setDepth(-17);
+    for (let x = 270; x < WORLD_WIDTH; x += 420) {
+      runes.lineStyle(2, 0x7cc5b6, 0.24); runes.strokeCircle(x, 325, 18); runes.lineBetween(x - 12, 325, x + 12, 325);
+    }
   }
 
   drawRooms() {
@@ -100,8 +126,8 @@ export class AncientRuinsScene extends Phaser.Scene {
   }
 
   createCharacters() {
-    this.player = this.physics.add.sprite(155, 590, 'kern').setDepth(10).setCollideWorldBounds(true); this.player.body.setSize(25, 38); this.player.body.setOffset(7, 6);
-    this.mica = this.physics.add.sprite(75, 590, 'mica').setDepth(10).setCollideWorldBounds(true); this.mica.body.setSize(25, 38); this.mica.body.setOffset(7, 6);
+    this.player = this.physics.add.sprite(155, 590, 'kern-idle').setDepth(10).setCollideWorldBounds(true); this.player.body.setSize(25, 38); this.player.body.setOffset(11, 10);
+    this.mica = this.physics.add.sprite(75, 590, 'mica-idle').setDepth(10).setCollideWorldBounds(true); this.mica.body.setSize(25, 38); this.mica.body.setOffset(11, 10);
     this.micaLabel = this.add.text(this.mica.x, 550, 'MICA', { fontFamily: 'monospace', fontSize: '10px', color: '#e1b8c9', fontStyle: 'bold' }).setOrigin(0.5).setDepth(11);
     this.physics.add.collider(this.player, this.ground); this.physics.add.collider(this.player, this.obstacles); this.physics.add.collider(this.mica, this.ground); this.physics.add.collider(this.mica, this.obstacles);
   }
@@ -172,7 +198,8 @@ export class AncientRuinsScene extends Phaser.Scene {
     if (this.pauseMenu?.update(!this.dialogueManager.isDialogueActive() && !this.memoryManager.active)) return;
     if (this.memoryManager.active) { if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.endMemoryFragment(); this.companionController.update(true); return; }
     if (this.dialogueManager.isDialogueActive()) { if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.dialogueManager.advanceDialogue(); this.companionController.update(true); return; }
-    this.updatePlayerMovement(); this.companionController.update(this.movementLocked); this.micaLabel.setPosition(this.mica.x, this.mica.y - 42);
+    this.updatePlayerMovement(); this.companionController.update(this.movementLocked); updateCharacterVisual(this.player, 'kern'); updateCharacterVisual(this.mica, 'mica'); this.micaLabel.setPosition(this.mica.x, this.mica.y - 42);
+    if (this.ruinsBackdrop) this.ruinsBackdrop.tilePositionX = this.cameras.main.scrollX * 0.1;
     this.pressurePlate.update(this.player); this.storyTriggers.update(this.player); this.interactionManager.updateInteraction(this.player);
     if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.interactionManager.interact(this.player);
   }

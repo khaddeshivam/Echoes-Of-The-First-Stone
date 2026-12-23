@@ -12,6 +12,8 @@ import { ObjectiveTracker } from '../ui/ObjectiveTracker.js';
 import { gameState } from '../systems/GameStateManager.js';
 import { saveManager } from '../systems/SaveManager.js';
 import { PauseMenu } from '../ui/PauseMenu.js';
+import { ensureCharacterTextures, updateCharacterVisual } from '../systems/PixelArtVisuals.js';
+import wildernessBackdrop from '../assets/backgrounds/wilderness-ruins-v1.png';
 
 const WORLD_WIDTH = 3200;
 const VIEW_WIDTH = 1280;
@@ -43,7 +45,12 @@ export class WildernessScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this);
   }
 
+  preload() {
+    if (!this.textures.exists('wilderness-ruins-backdrop')) this.load.image('wilderness-ruins-backdrop', wildernessBackdrop);
+  }
+
   createTextures() {
+    ensureCharacterTextures(this);
     if (!this.textures.exists('kern')) this.makeCharacterTexture('kern', 0x7d8588, 0x596366);
     if (!this.textures.exists('mica')) this.makeCharacterTexture('mica', 0xb4869b, 0x694b61);
     if (this.textures.exists('wilderness-ground')) return;
@@ -67,6 +74,9 @@ export class WildernessScene extends Phaser.Scene {
 
   createWorld() {
     this.add.rectangle(WORLD_WIDTH / 2, 290, WORLD_WIDTH, 580, 0x172d32).setDepth(-30);
+    // Keep collision props in front, while replacing the old flat hill fill
+    // with the illustrated wilderness plate.
+    this.wildernessBackdrop = this.add.tileSprite(WORLD_WIDTH / 2, 360, WORLD_WIDTH, VIEW_HEIGHT, 'wilderness-ruins-backdrop').setDepth(-10).setAlpha(0.88);
     this.add.circle(500, 115, 54, 0xd7c178, 0.45).setDepth(-28);
     this.drawHills(); this.drawRiver();
     this.ground = this.physics.add.staticGroup();
@@ -96,6 +106,10 @@ export class WildernessScene extends Phaser.Scene {
     [[420, 575], [480, 575], [720, 580], [785, 582], [1030, 590], [1510, 575], [1575, 575], [1790, 590], [1855, 585], [2320, 575], [2400, 580], [2730, 575], [2800, 580], [2940, 580]].forEach(([x, y]) => this.addTree(x, y));
     this.addCliff(820, 612, 145, 55); this.addCliff(1420, 610, 110, 55); this.addCliff(2550, 610, 125, 55);
     [300, 930, 1640, 2220, 3010].forEach((x) => this.addLantern(x));
+    [220, 680, 1140, 1710, 2140, 2680, 3090].forEach((x, index) => {
+      const firefly = this.add.circle(x, 455 + (index % 3) * 36, 3, 0xf1cf79, 0.75).setDepth(6);
+      this.tweens.add({ targets: firefly, alpha: { from: 0.18, to: 0.95 }, y: firefly.y - 10, duration: 1100 + index * 90, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    });
   }
 
   addTree(x, y) {
@@ -133,8 +147,8 @@ export class WildernessScene extends Phaser.Scene {
   }
 
   createCharacters() {
-    this.player = this.physics.add.sprite(180, 590, 'kern').setDepth(10).setCollideWorldBounds(true); this.player.body.setSize(25, 38); this.player.body.setOffset(7, 6);
-    this.mica = this.physics.add.sprite(95, 590, 'mica').setDepth(10).setCollideWorldBounds(true); this.mica.body.setSize(25, 38); this.mica.body.setOffset(7, 6);
+    this.player = this.physics.add.sprite(180, 590, 'kern-idle').setDepth(10).setCollideWorldBounds(true); this.player.body.setSize(25, 38); this.player.body.setOffset(11, 10);
+    this.mica = this.physics.add.sprite(95, 590, 'mica-idle').setDepth(10).setCollideWorldBounds(true); this.mica.body.setSize(25, 38); this.mica.body.setOffset(11, 10);
     this.micaLabel = this.add.text(this.mica.x, 550, 'MICA', { fontFamily: 'monospace', fontSize: '10px', color: '#e1b8c9', fontStyle: 'bold' }).setOrigin(0.5).setDepth(11);
     this.physics.add.collider(this.player, this.ground); this.physics.add.collider(this.player, this.obstacles); this.physics.add.collider(this.mica, this.ground); this.physics.add.collider(this.mica, this.obstacles);
   }
@@ -210,7 +224,7 @@ export class WildernessScene extends Phaser.Scene {
     if (this.pauseMenu?.update(!this.dialogueManager.isDialogueActive() && !this.choiceSystem.active)) return;
     if (this.choiceSystem.active) { if (Phaser.Input.Keyboard.JustDown(this.keys.choiceOne)) this.choiceSystem.choose(0); if (Phaser.Input.Keyboard.JustDown(this.keys.choiceTwo)) this.choiceSystem.choose(1); this.companionController.update(true); return; }
     if (this.dialogueManager.isDialogueActive()) { if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.dialogueManager.advanceDialogue(); this.companionController.update(true); return; }
-    this.updatePlayerMovement(); this.companionController.update(this.movementLocked); this.storyTriggers.update(this.player); this.micaLabel.setPosition(this.mica.x, this.mica.y - 42);
+    this.updatePlayerMovement(); this.companionController.update(this.movementLocked); updateCharacterVisual(this.player, 'kern'); updateCharacterVisual(this.mica, 'mica'); this.wildernessBackdrop.tilePositionX = this.cameras.main.scrollX * 0.14; this.storyTriggers.update(this.player); this.micaLabel.setPosition(this.mica.x, this.mica.y - 42);
     this.interactionManager.updateInteraction(this.player); if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.interactionManager.interact(this.player);
   }
 
