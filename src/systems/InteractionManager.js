@@ -1,76 +1,99 @@
-/** Coordinates proximity prompts and one-shot interactions for world objects. */
+import Phaser from 'phaser';
+import { GAME_CONFIG } from '../config/GameSettings.js';
+
+/** Reusable proximity-based interaction manager for NPCs, signs and objects. */
 export class InteractionManager {
-  constructor(promptText, isInteractionBlocked = () => false) {
-    this.promptText = promptText;
-    this.isInteractionBlocked = isInteractionBlocked;
-    this.interactables = new Set();
+  constructor(scene, options = {}) {
+    this.scene = scene;
+    this.range = options.range ?? GAME_CONFIG.interaction.defaultRange;
+    this.targets = new Map();
     this.activeTarget = null;
+    this.interactKey = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
+
+    this.promptBackground = scene.add.rectangle(
+      GAME_CONFIG.width / 2, GAME_CONFIG.height - 54, 330, 42, 0x101820, 0.94,
+    ).setStrokeStyle(1, 0xc7a86d, 0.85)
+      .setScrollFactor(0)
+      .setDepth(90)
+      .setVisible(false);
+
+    this.promptText = scene.add.text(
+      GAME_CONFIG.width / 2, GAME_CONFIG.height - 54, '',
+      {
+        fontFamily: 'monospace',
+        fontSize: '13px',
+        color: '#f3dfb8',
+        fontStyle: 'bold',
+      },
+    ).setOrigin(0.5).setScrollFactor(0).setDepth(91).setVisible(false);
   }
 
-  registerInteractable(target) {
-    if (!target || this.interactables.has(target)) return false;
-    this.interactables.add(target);
-    return true;
+  register({ id, object, label, range = this.range, onInteract, enabled = true }) {
+    if (!id || !object || typeof onInteract !== 'function') {
+      throw new Error('InteractionManager.register requires id, object and onInteract.');
+    }
+    if (this.targets.has(id)) this.unregister(id);
+
+    const target = { id, object, label: label ?? 'Interact', range, onInteract, enabled };
+    this.targets.set(id, target);
+    return () => this.unregister(id);
   }
 
-  unregisterInteractable(target) {
-    if (!this.interactables.delete(target)) return false;
-    if (this.activeTarget === target) this.clearInteraction();
-    return true;
+  unregister(id) {
+    if (this.activeTarget?.id === id) this.setActiveTarget(null);
+    return this.targets.delete(id);
   }
 
-  findNearestInteractable(player) {
+  setEnabled(id, enabled) {
+    const target = this.targets.get(id);
+    if (target) target.enabled = Boolean(enabled);
+  }
+
+  findNearest(player) {
     let nearest = null;
     let nearestDistance = Infinity;
-    this.interactables.forEach((target) => {
-      // Disabled story targets are intentionally retained. They become available
-      // later as objectives advance; only destroyed/malformed targets are stale.
-      if (!this.isRegisteredTargetValid(target)) {
-        this.unregisterInteractable(target);
-        return;
-      }
-      if (target.enabled === false) return;
+    const playerX = player.x;
+    const playerY = player.y;
 
-      const distance = Math.hypot(player.x - target.x, player.y - target.y);
-      if (distance <= target.interactionRadius && distance < nearestDistance) {
+    for (const target of this.targets.values()) {
+      if (!target.enabled || !target.object.active) continue;
+      const distance = Phaser.Math.Distance.Between(playerX, playerY, target.object.x, target.object.y);
+      if (distance <= target.range && distance < nearestDistance) {
         nearest = target;
         nearestDistance = distance;
       }
-    });
+    }
     return nearest;
   }
 
-  updateInteraction(player) {
-    if (this.isInteractionBlocked()) return this.clearInteraction();
-    this.activeTarget = this.findNearestInteractable(player);
-    if (!this.activeTarget) return this.clearInteraction();
-    this.promptText.setText(this.activeTarget.prompt);
-    this.promptText.setVisible(true);
+  setActiveTarget(target) {
+    this.activeTarget = target;
+    const visible = Boolean(target);
+    this.promptBackground.setVisible(visible);
+    this.promptText.setVisible(visible);
+    if (target) this.promptText.setText(`E   ${target.label}`);
   }
 
-  interact(player) {
-    if (this.isInteractionBlocked() || !this.isInteractableNow(this.activeTarget)) return false;
-    const interacted = this.activeTarget.interact(player) !== false;
-    if (interacted) this.clearInteraction();
-    return interacted;
-  }
+  update(player, onInteractionStart = null) {
+    if (!player?.active) {
+      this.setActiveTarget(null);
+      return;
+    }
 
-  clearInteraction() {
-    this.activeTarget = null;
-    this.promptText.setVisible(false);
+    const nearest = this.findNearest(player);
+    if (nearest?.id !== this.activeTarget?.id) this.setActiveTarget(nearest);
+
+    if (nearest && Phaser.Input.Keyboard.JustDown(this.interactKey)) {
+      onInteractionStart?.(nearest);
+      nearest.onInteract({ scene: this.scene, player, target: nearest });
+    }
   }
 
   destroy() {
-    this.clearInteraction();
-    this.interactables.clear();
-  }
-
-  isRegisteredTargetValid(target) {
-    return Boolean(target && !target.destroyed && Number.isFinite(target.x)
-      && Number.isFinite(target.y) && Number.isFinite(target.interactionRadius) && typeof target.interact === 'function');
-  }
-
-  isInteractableNow(target) {
-    return this.isRegisteredTargetValid(target) && target.enabled !== false;
+    this.targets.clear();
+    this.activeTarget = null;
+    this.promptBackground?.destroy();
+    this.promptText?.destroy();
+    this.scene = null;
   }
 }
