@@ -13,13 +13,14 @@ import { gameState } from '../systems/GameStateManager.js';
 import { saveManager } from '../systems/SaveManager.js';
 import { PauseMenu } from '../ui/PauseMenu.js';
 import { ensureCharacterTextures, updateCharacterVisual } from '../systems/PixelArtVisuals.js';
+import { PlayerController } from '../systems/PlayerController.js';
+import { PlayerAnimationController } from '../systems/PlayerAnimationController.js';
+import { CameraController } from '../systems/CameraController.js';
 import wildernessBackdrop from '../assets/backgrounds/wilderness-ruins-v1.png';
 
 const WORLD_WIDTH = 3200;
 const VIEW_WIDTH = 1280;
 const VIEW_HEIGHT = 720;
-const PLAYER_SPEED = 240;
-const JUMP_SPEED = 470;
 
 export class WildernessScene extends Phaser.Scene {
   constructor() {
@@ -147,10 +148,19 @@ export class WildernessScene extends Phaser.Scene {
   }
 
   createCharacters() {
-    this.player = this.physics.add.sprite(180, 590, 'kern-idle').setDepth(10).setCollideWorldBounds(true); this.player.body.setSize(25, 38); this.player.body.setOffset(11, 10);
-    this.mica = this.physics.add.sprite(95, 590, 'mica-idle').setDepth(10).setCollideWorldBounds(true); this.mica.body.setSize(25, 38); this.mica.body.setOffset(11, 10);
+    this.player = this.physics.add.sprite(180, 590, 'kern-idle').setDepth(10).setCollideWorldBounds(true);
+    this.player.body.setSize(25, 38);
+    this.player.body.setOffset(11, 10);
+    this.mica = this.physics.add.sprite(95, 590, 'mica-idle').setDepth(10).setCollideWorldBounds(true);
+    this.mica.body.setSize(25, 38);
+    this.mica.body.setOffset(11, 10);
     this.micaLabel = this.add.text(this.mica.x, 550, 'MICA', { fontFamily: 'monospace', fontSize: '10px', color: '#e1b8c9', fontStyle: 'bold' }).setOrigin(0.5).setDepth(11);
-    this.physics.add.collider(this.player, this.ground); this.physics.add.collider(this.player, this.obstacles); this.physics.add.collider(this.mica, this.ground); this.physics.add.collider(this.mica, this.obstacles);
+    this.physics.add.collider(this.player, this.ground);
+    this.physics.add.collider(this.player, this.obstacles);
+    this.physics.add.collider(this.mica, this.ground);
+    this.physics.add.collider(this.mica, this.obstacles);
+    this.playerController = new PlayerController(this, this.player);
+    this.playerAnimationController = new PlayerAnimationController(this, this.player);
   }
 
   createHud() {
@@ -217,25 +227,45 @@ export class WildernessScene extends Phaser.Scene {
   }
 
   createInput() { this.keys = this.input.keyboard.addKeys({ left: Phaser.Input.Keyboard.KeyCodes.A, right: Phaser.Input.Keyboard.KeyCodes.D, jump: Phaser.Input.Keyboard.KeyCodes.SPACE, interact: Phaser.Input.Keyboard.KeyCodes.E, leftArrow: Phaser.Input.Keyboard.KeyCodes.LEFT, rightArrow: Phaser.Input.Keyboard.KeyCodes.RIGHT, upArrow: Phaser.Input.Keyboard.KeyCodes.UP, choiceOne: Phaser.Input.Keyboard.KeyCodes.ONE, choiceTwo: Phaser.Input.Keyboard.KeyCodes.TWO }); }
-  setupCamera() { this.cameras.main.setBounds(0, 0, WORLD_WIDTH, VIEW_HEIGHT); this.cameras.main.setDeadzone(260, 100); this.cameras.main.startFollow(this.player, true, 0.08, 0.08); }
+  setupCamera() {
+    this.cameraController = new CameraController(this, this.player, {
+      worldWidth: WORLD_WIDTH,
+      worldHeight: VIEW_HEIGHT,
+    });
+  }
 
-  update() {
+  update(time, delta) {
     if (!this.keys) return;
     if (this.pauseMenu?.update(!this.dialogueManager.isDialogueActive() && !this.choiceSystem.active)) return;
-    if (this.choiceSystem.active) { if (Phaser.Input.Keyboard.JustDown(this.keys.choiceOne)) this.choiceSystem.choose(0); if (Phaser.Input.Keyboard.JustDown(this.keys.choiceTwo)) this.choiceSystem.choose(1); this.companionController.update(true); return; }
-    if (this.dialogueManager.isDialogueActive()) { if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.dialogueManager.advanceDialogue(); this.companionController.update(true); return; }
-    this.updatePlayerMovement(); this.companionController.update(this.movementLocked); updateCharacterVisual(this.player, 'kern'); updateCharacterVisual(this.mica, 'mica'); this.wildernessBackdrop.tilePositionX = this.cameras.main.scrollX * 0.14; this.storyTriggers.update(this.player); this.micaLabel.setPosition(this.mica.x, this.mica.y - 42);
-    this.interactionManager.updateInteraction(this.player); if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.interactionManager.interact(this.player);
+    if (this.choiceSystem.active) {
+      if (Phaser.Input.Keyboard.JustDown(this.keys.choiceOne)) this.choiceSystem.choose(0);
+      if (Phaser.Input.Keyboard.JustDown(this.keys.choiceTwo)) this.choiceSystem.choose(1);
+      this.companionController.update(true);
+      return;
+    }
+    if (this.dialogueManager.isDialogueActive()) {
+      if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.dialogueManager.advanceDialogue();
+      this.companionController.update(true);
+      return;
+    }
+
+    const movement = this.playerController.update(time, delta);
+    this.playerAnimationController.update(movement, time);
+    this.cameraController.update(movement.direction);
+    this.companionController.update(this.movementLocked);
+    updateCharacterVisual(this.mica, 'mica');
+    this.wildernessBackdrop.tilePositionX = this.cameras.main.scrollX * 0.14;
+    this.storyTriggers.update(this.player);
+    this.micaLabel.setPosition(this.mica.x, this.mica.y - 42);
+    this.interactionManager.updateInteraction(this.player);
+    if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.interactionManager.interact(this.player);
   }
 
-  updatePlayerMovement() {
-    if (this.movementLocked) { this.player.setVelocityX(0); return; }
-    const direction = (this.keys.left.isDown || this.keys.leftArrow.isDown ? -1 : 0) + (this.keys.right.isDown || this.keys.rightArrow.isDown ? 1 : 0);
-    this.player.setVelocityX(direction * PLAYER_SPEED); if (direction) this.player.setFlipX(direction < 0);
-    if ((Phaser.Input.Keyboard.JustDown(this.keys.jump) || Phaser.Input.Keyboard.JustDown(this.keys.upArrow)) && this.player.body.blocked.down) this.player.setVelocityY(-JUMP_SPEED);
+  setMovementLocked(locked) {
+    this.movementLocked = Boolean(locked);
+    this.playerController?.setEnabled(!this.movementLocked);
+    if (this.movementLocked) this.mica?.setVelocityX(0);
   }
-
-  setMovementLocked(locked) { this.movementLocked = locked; if (locked) { this.player?.setVelocity(0, 0); this.mica?.setVelocityX(0); } }
   startOneTimeConversation(id, dialogue) { if (this.dialogueManager.isDialogueActive()) return; storyState.wilderness.conversations.add(id); this.dialogueManager.startDialogue(`wilderness-${id}`, dialogue); }
 
   talkToTraveller() {
@@ -285,5 +315,14 @@ export class WildernessScene extends Phaser.Scene {
   saveProgress() { gameState.updateFromScene('WildernessScene', this.player, this.sideMission, 'wayfarer-camp'); const saved = saveManager.saveGame(); if (saved) this.showStatus('GAME SAVED'); return saved; }
   returnToMenu() { gameState.updateFromScene('WildernessScene', this.player, this.sideMission, 'wayfarer-camp'); this.scene.start('MainMenuScene'); }
   openSettings() { gameState.updateFromScene('WildernessScene', this.player, this.sideMission, 'wayfarer-camp'); this.scene.start('SettingsScene', { returnScene: 'WildernessScene' }); }
-  shutdown() { this.dialogueManager?.destroy(); this.choiceSystem?.destroy(); this.interactionManager?.destroy(); this.objectiveTracker?.destroy(); this.pauseMenu?.destroy(); }
+  shutdown() {
+    this.dialogueManager?.destroy();
+    this.choiceSystem?.destroy();
+    this.interactionManager?.destroy();
+    this.objectiveTracker?.destroy();
+    this.pauseMenu?.destroy();
+    this.playerController?.destroy();
+    this.playerAnimationController?.destroy();
+    this.cameraController?.destroy();
+  }
 }
