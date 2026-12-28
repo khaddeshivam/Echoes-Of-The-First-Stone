@@ -1,3 +1,5 @@
+import { ensureCharacterTextures } from './PixelArtVisuals.js';
+
 /**
  * Small procedural fallback asset pack.
  * Replace these generated textures with approved sprite sheets / tilesets as
@@ -6,6 +8,9 @@
  */
 export class AssetManager {
   static createFallbackTextures(scene) {
+    // Pose textures are interim visual fallbacks; final authored sheets are
+    // loaded through CharacterAnimationRegistry when those assets are approved.
+    ensureCharacterTextures(scene);
     this.createKern(scene);
     this.createGround(scene);
     this.createPlatform(scene);
