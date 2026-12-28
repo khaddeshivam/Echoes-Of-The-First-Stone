@@ -14,7 +14,7 @@ const gameConfig = {
   parent: 'game-root',
   width: GAME_CONFIG.width,
   height: GAME_CONFIG.height,
-  backgroundColor: '#111820',
+  backgroundColor: '#101820',
   pixelArt: true,
   antialias: false,
   roundPixels: true,
@@ -31,8 +31,6 @@ const gameConfig = {
       debug: false,
     },
   },
-  // Phaser starts the first scene in this list. Keep MainMenuScene first so
-  // New Game, Continue, Load, Settings and Credits remain the normal entry.
   scene: [
     MainMenuScene,
     SaveSlotScene,

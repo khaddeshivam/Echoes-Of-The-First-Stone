@@ -5,6 +5,7 @@ import { PlayerController } from '../systems/PlayerController.js';
 import { PlayerAnimationController } from '../systems/PlayerAnimationController.js';
 import { CameraController } from '../systems/CameraController.js';
 import { InteractionManager } from '../systems/InteractionManager.js';
+import { preloadCharacterSheets, registerCharacterAnimations } from '../systems/CharacterAnimationRegistry.js';
 
 const { width: VIEW_WIDTH, height: VIEW_HEIGHT } = GAME_CONFIG;
 const { width: WORLD_WIDTH } = GAME_CONFIG.world;
@@ -23,8 +24,13 @@ export class MiningSettlementScene extends Phaser.Scene {
     this.statusTween = null;
   }
 
+  preload() {
+    preloadCharacterSheets(this);
+  }
+
   create() {
     AssetManager.createFallbackTextures(this);
+    registerCharacterAnimations(this);
     this.createWorld();
     this.createPlayer();
     this.createHud();
@@ -195,7 +201,7 @@ export class MiningSettlementScene extends Phaser.Scene {
   }
 
   createPlayer() {
-    this.player = this.physics.add.sprite(230, 590, 'kern');
+    this.player = this.physics.add.sprite(230, 590, 'kern-idle');
     this.player.setDepth(10);
     this.playerController = new PlayerController(this, this.player);
     this.animationController = new PlayerAnimationController(this, this.player);
