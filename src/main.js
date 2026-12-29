@@ -14,7 +14,7 @@ const gameConfig = {
   parent: 'game-root',
   width: GAME_CONFIG.width,
   height: GAME_CONFIG.height,
-  backgroundColor: '#101820',
+  backgroundColor: '#171d27',
   pixelArt: true,
   antialias: false,
   roundPixels: true,
@@ -31,15 +31,7 @@ const gameConfig = {
       debug: false,
     },
   },
-  scene: [
-    MainMenuScene,
-    SaveSlotScene,
-    SettingsScene,
-    CreditsScene,
-    MiningSettlementScene,
-    WildernessScene,
-    AncientRuinsScene,
-  ],
+  scene: [MainMenuScene, SaveSlotScene, SettingsScene, CreditsScene, MiningSettlementScene, WildernessScene, AncientRuinsScene],
 };
 
 new Phaser.Game(gameConfig);
