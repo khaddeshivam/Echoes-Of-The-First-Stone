@@ -1,0 +1,79 @@
+{
+  "frameWidth": 48,
+  "frameHeight": 64,
+  "columns": 8,
+  "rows": 6,
+  "frameCount": 44,
+  "origin": {
+    "x": 0.5,
+    "y": 0.92
+  },
+  "animations": {
+    "idle": {
+      "start": 0,
+      "end": 5,
+      "frameRate": 7,
+      "repeat": -1
+    },
+    "walk": {
+      "start": 6,
+      "end": 13,
+      "frameRate": 9,
+      "repeat": -1
+    },
+    "jump-fall": {
+      "start": 14,
+      "end": 16,
+      "frameRate": 8,
+      "repeat": -1
+    },
+    "land": {
+      "start": 17,
+      "end": 18,
+      "frameRate": 8,
+      "repeat": 0
+    },
+    "observe": {
+      "start": 19,
+      "end": 22,
+      "frameRate": 6,
+      "repeat": -1
+    },
+    "explore": {
+      "start": 23,
+      "end": 26,
+      "frameRate": 9,
+      "repeat": -1
+    },
+    "attentive": {
+      "start": 27,
+      "end": 29,
+      "frameRate": 6,
+      "repeat": -1
+    },
+    "concerned": {
+      "start": 30,
+      "end": 32,
+      "frameRate": 6,
+      "repeat": -1
+    },
+    "delight": {
+      "start": 33,
+      "end": 35,
+      "frameRate": 7,
+      "repeat": 0
+    },
+    "waiting": {
+      "start": 36,
+      "end": 39,
+      "frameRate": 5,
+      "repeat": -1
+    },
+    "rejoin": {
+      "start": 40,
+      "end": 43,
+      "frameRate": 11,
+      "repeat": -1
+    }
+  }
+}
