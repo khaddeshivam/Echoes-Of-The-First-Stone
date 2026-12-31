@@ -29,8 +29,8 @@ export class MiningSettlementScene extends Phaser.Scene {
   }
 
   create() {
-    AssetManager.createFallbackTextures(this);
     registerCharacterAnimations(this);
+    AssetManager.createFallbackTextures(this);
     this.createWorld();
     this.createPlayer();
     this.createHud();
@@ -201,10 +201,13 @@ export class MiningSettlementScene extends Phaser.Scene {
   }
 
   createPlayer() {
-    this.player = this.physics.add.sprite(230, 590, 'kern-idle');
+    this.player = this.physics.add.sprite(230, 590, 'kern-sheet').setOrigin(0.5, 1);
     this.player.setDepth(10);
+    this.player.body.setSize(32, 48);
+    this.player.body.setOffset(8, 16);
     this.playerController = new PlayerController(this, this.player);
     this.animationController = new PlayerAnimationController(this, this.player);
+    this.animationController.update({ state: 'idle', direction: 1 });
   }
 
   createHud() {
@@ -250,14 +253,23 @@ export class MiningSettlementScene extends Phaser.Scene {
   }
 
   createInteractionSystem() {
-    this.interactionManager = new InteractionManager(this);
+    this.interactionManager = new InteractionManager(this, {
+      promptOptions: { y: GAME_CONFIG.height - 160 },
+      onFeedback: (event) => {
+        if (event.message) this.showStatus(event.message);
+      },
+    });
     this.interactionManager.register({
       id: 'work-yard-sign',
       object: this.signInteractionZone,
+      name: 'Work Yard Sign',
+      type: 'sign',
       label: 'READ THE SIGN',
       range: 105,
+      priority: 2,
       onInteract: () => {
         this.showStatus('WORK YARD — Mining operations are restricted beyond the eastern gate.');
+        return true;
       },
     });
   }
@@ -272,7 +284,7 @@ export class MiningSettlementScene extends Phaser.Scene {
     const movement = this.playerController.update(time, delta);
     this.animationController.update(movement, time);
     this.cameraController.update(movement.direction);
-    this.interactionManager.update(this.player);
+    this.interactionManager.update(this.player, () => this.animationController.playAction('interact', 480));
 
     if (!this.hasShownWelcome && this.player.x > 470) {
       this.hasShownWelcome = true;

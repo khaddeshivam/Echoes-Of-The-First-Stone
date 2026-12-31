@@ -3,9 +3,6 @@ import { storyState } from '../data/StoryState.js';
 import { abandonedPackDialogue, campDialogue, caveDialogue, compassFoundDialogue, stoneDialogue, travellerAcceptedDialogue, travellerCompleteDialogue, travellerDeclinedDialogue, travellerGreeting, wildernessArrivalDialogue } from '../data/dialogues/wildernessDialogues.js';
 import { ChoiceSystem } from '../systems/ChoiceSystem.js';
 import { CompanionController } from '../systems/CompanionController.js';
-import { PlayerAnimationController } from '../systems/PlayerAnimationController.js';
-import { MicaAnimationController } from '../systems/MicaAnimationController.js';
-import { preloadCharacterSheets, registerCharacterAnimations } from '../systems/CharacterAnimationRegistry.js';
 import { DialogueManager } from '../systems/DialogueManager.js';
 import { InteractionManager } from '../systems/InteractionManager.js';
 import { MissionManager } from '../systems/MissionManager.js';
@@ -15,7 +12,9 @@ import { ObjectiveTracker } from '../ui/ObjectiveTracker.js';
 import { gameState } from '../systems/GameStateManager.js';
 import { saveManager } from '../systems/SaveManager.js';
 import { PauseMenu } from '../ui/PauseMenu.js';
-import { ensureCharacterTextures } from '../systems/PixelArtVisuals.js';
+import { preloadCharacterSheets, registerCharacterAnimations } from '../systems/CharacterAnimationRegistry.js';
+import { PlayerAnimationController } from '../systems/PlayerAnimationController.js';
+import { MicaAnimationController } from '../systems/MicaAnimationController.js';
 import wildernessBackdrop from '../assets/backgrounds/wilderness-ruins-v1.png';
 
 const WORLD_WIDTH = 3200;
@@ -32,8 +31,8 @@ export class WildernessScene extends Phaser.Scene {
 
   create() {
     this.physics.world.setBounds(0, 0, WORLD_WIDTH, VIEW_HEIGHT);
-    this.createTextures();
     registerCharacterAnimations(this);
+    this.createTextures();
     this.createWorld();
     this.createCharacters();
     if (this.scene.settings.data?.loaded) gameState.applyPosition(this.player);
@@ -42,7 +41,12 @@ export class WildernessScene extends Phaser.Scene {
     this.createInteractables();
     this.restoreSavedProgress();
     this.createInput();
-    this.pauseMenu = new PauseMenu(this, { onSave: () => this.saveProgress(), onReturnToMenu: () => this.returnToMenu(), onSettings: () => this.openSettings() });
+    this.pauseMenu = new PauseMenu(this, {
+      onSave: () => this.saveProgress(),
+      onReturnToMenu: () => this.returnToMenu(),
+      onSettings: () => this.openSettings(),
+      onStateChange: (active) => { if (active) this.interactionManager?.clearActiveTarget(true); },
+    });
     this.setupCamera();
     this.cameras.main.fadeIn(650, 7, 11, 15);
     this.showStatus('The old wilderness opens before you. Follow the lanterns east to the camp.');
@@ -50,14 +54,11 @@ export class WildernessScene extends Phaser.Scene {
   }
 
   preload() {
-    preloadCharacterSheets(this);
     if (!this.textures.exists('wilderness-ruins-backdrop')) this.load.image('wilderness-ruins-backdrop', wildernessBackdrop);
+    preloadCharacterSheets(this);
   }
 
   createTextures() {
-    ensureCharacterTextures(this);
-    if (!this.textures.exists('kern')) this.makeCharacterTexture('kern', 0x7d8588, 0x596366);
-    if (!this.textures.exists('mica')) this.makeCharacterTexture('mica', 0xb4869b, 0x694b61);
     if (this.textures.exists('wilderness-ground')) return;
     const ground = this.make.graphics({ x: 0, y: 0, add: false });
     ground.fillStyle(0x304840, 1); ground.fillRect(0, 0, 64, 48);
@@ -65,16 +66,6 @@ export class WildernessScene extends Phaser.Scene {
     ground.fillStyle(0x20352f, 1); ground.fillRect(0, 43, 64, 5);
     ground.fillStyle(0x64805a, 1); ground.fillRect(10, 15, 7, 3); ground.fillRect(43, 29, 11, 3);
     ground.generateTexture('wilderness-ground', 64, 48); ground.destroy();
-  }
-
-  makeCharacterTexture(key, bodyColor, legColor) {
-    const graphic = this.make.graphics({ x: 0, y: 0, add: false });
-    graphic.fillStyle(0x262b31, 1); graphic.fillRoundedRect(5, 2, 30, 40, 7);
-    graphic.fillStyle(bodyColor, 1); graphic.fillRoundedRect(8, 5, 24, 29, 6);
-    graphic.fillStyle(0x242a2e, 1); graphic.fillRect(13, 16, 4, 3); graphic.fillRect(24, 16, 4, 3);
-    graphic.fillStyle(0xe3bd72, 1); graphic.fillRect(14, 16, 2, 2); graphic.fillRect(25, 16, 2, 2);
-    graphic.fillStyle(legColor, 1); graphic.fillRect(8, 34, 9, 9); graphic.fillRect(23, 34, 9, 9);
-    graphic.generateTexture(key, 40, 46); graphic.destroy();
   }
 
   createWorld() {
@@ -152,12 +143,14 @@ export class WildernessScene extends Phaser.Scene {
   }
 
   createCharacters() {
-    this.player = this.physics.add.sprite(180, 590, 'kern-idle').setDepth(10).setCollideWorldBounds(true); this.player.body.setSize(25, 38); this.player.body.setOffset(11, 10);
-    this.mica = this.physics.add.sprite(95, 590, 'mica-idle').setDepth(10).setCollideWorldBounds(true); this.mica.body.setSize(25, 38); this.mica.body.setOffset(11, 10);
-    this.micaLabel = this.add.text(this.mica.x, 550, 'MICA', { fontFamily: 'monospace', fontSize: '10px', color: '#e1b8c9', fontStyle: 'bold' }).setOrigin(0.5).setDepth(11);
-    this.physics.add.collider(this.player, this.ground); this.physics.add.collider(this.player, this.obstacles); this.physics.add.collider(this.mica, this.ground); this.physics.add.collider(this.mica, this.obstacles);
+    this.player = this.physics.add.sprite(180, 590, 'kern-sheet').setOrigin(0.5, 1).setDepth(10).setCollideWorldBounds(true);
+    this.player.body.setSize(32, 48); this.player.body.setOffset(8, 16);
     this.playerAnimationController = new PlayerAnimationController(this, this.player);
-    this.micaAnimationController = new MicaAnimationController(this, this.mica);
+
+    this.mica = this.physics.add.sprite(95, 590, 'mica-sheet').setOrigin(0.5, 1).setDepth(10).setCollideWorldBounds(true);
+    this.mica.body.setSize(24, 40); this.mica.body.setOffset(12, 24);
+    this.micaLabel = this.add.text(this.mica.x, this.mica.y - 66, 'MICA', { fontFamily: 'monospace', fontSize: '10px', color: '#e1b8c9', fontStyle: 'bold' }).setOrigin(0.5).setDepth(11);
+    this.physics.add.collider(this.player, this.ground); this.physics.add.collider(this.player, this.obstacles); this.physics.add.collider(this.mica, this.ground); this.physics.add.collider(this.mica, this.obstacles);
   }
 
   createHud() {
@@ -166,16 +159,22 @@ export class WildernessScene extends Phaser.Scene {
     this.add.text(29, 43, 'CHAPTER 02  /  THE FORGOTTEN WILDERNESS', { fontFamily: 'monospace', fontSize: '10px', color: '#91a0a4', letterSpacing: 1 }).setScrollFactor(0).setDepth(51);
     this.statusText = this.add.text(28, VIEW_HEIGHT - 42, '', { fontFamily: 'monospace', fontSize: '13px', color: '#f0dfbd', backgroundColor: '#111820cc', padding: { x: 12, y: 8 }, wordWrap: { width: 720 } }).setScrollFactor(0).setDepth(51);
     this.add.text(VIEW_WIDTH - 24, VIEW_HEIGHT - 35, 'A / D  MOVE     SPACE  JUMP     E  INTERACT', { fontFamily: 'monospace', fontSize: '11px', color: '#b7c0bd', backgroundColor: '#111820cc', padding: { x: 10, y: 8 } }).setOrigin(1, 0.5).setScrollFactor(0).setDepth(51);
-    this.nearbyPrompt = this.add.text(VIEW_WIDTH / 2, VIEW_HEIGHT - 95, '', { fontFamily: 'monospace', fontSize: '15px', color: '#f1d7a1', backgroundColor: '#111820dd', padding: { x: 14, y: 9 } }).setOrigin(0.5).setScrollFactor(0).setDepth(52).setVisible(false);
   }
 
   createSystems() {
     this.dialogueManager = new DialogueManager(this, (active) => this.setMovementLocked(active));
     this.choiceSystem = new ChoiceSystem(this, (active) => this.setMovementLocked(active));
-    this.interactionManager = new InteractionManager(this.nearbyPrompt, () => this.movementLocked);
+    this.interactionManager = new InteractionManager(this, {
+      externalInput: true,
+      isLocked: () => this.movementLocked || this.choiceSystem?.active || this.pauseMenu?.active,
+      onFeedback: (event) => {
+        if (event.message) this.showStatus(event.message);
+      },
+    });
     this.objectiveTracker = new ObjectiveTracker(this); this.sideMission = new MissionManager((event) => this.handleSideMissionEvent(event)); this.storyTriggers = new StoryTriggerSystem();
     this.sceneTransition = new SceneTransitionSystem(this);
     this.companionController = new CompanionController(this.mica, this.player);
+    this.micaAnimationController = new MicaAnimationController(this, this.mica, this.companionController, this.player);
     this.storyTriggers.registerAreaTrigger({ id: 'wilderness-arrival', x: 250, y: 480, width: 480, height: 180, condition: () => !storyState.wilderness.conversations.has('arrival'), onEnter: () => this.startOneTimeConversation('arrival', wildernessArrivalDialogue) });
     this.storyTriggers.registerAreaTrigger({ id: 'camp-approach', x: 2860, y: 480, width: 300, height: 180, condition: () => !storyState.wilderness.conversations.has('camp-approach'), onEnter: () => this.startOneTimeConversation('camp-approach', [{ speaker: 'MICA', text: 'A campfire. We can finally breathe for a moment.' }]) });
   }
@@ -185,12 +184,37 @@ export class WildernessScene extends Phaser.Scene {
     this.registerDiscovery({ id: 'fern-cave', x: 1510, y: 610, prompt: 'PRESS E TO EXPLORE FERN CAVE', dialogue: caveDialogue, reward: 'You discover a hidden route through the ferns.' });
     this.registerDiscovery({ id: 'abandoned-pack', x: 2650, y: 610, prompt: 'PRESS E TO EXAMINE OLD PACK', dialogue: abandonedPackDialogue, reward: 'A torn trail map hints at a forgotten eastern route.' });
     this.registerDiscovery({ id: 'hidden-clearing', x: 1900, y: 610, prompt: 'PRESS E TO READ THE WEATHERED WAYMARK', dialogue: [{ speaker: 'MICA', text: 'This clearing was kept hidden on purpose.' }, { speaker: 'KERN', text: 'The mark points east — toward ruins, not a road.' }], reward: 'A concealed waymark confirms the eastern ruins route.', micaInterest: 1900 });
-    this.camp = { x: 3040, y: 610, interactionRadius: 130, prompt: 'PRESS E TO REST AT CAMP', enabled: true, interact: () => this.restAtCamp() }; this.interactionManager.registerInteractable(this.camp);
+    this.camp = {
+      id: 'wayfarer-camp', name: 'Wayfarer Camp', type: 'checkpoint', x: 3040, y: 610,
+      interactionRadius: 130, priority: 8, prompt: 'PRESS E TO REST AT CAMP', enabled: true,
+      interact: () => this.restAtCamp(),
+      unavailableText: 'The camp cannot be used right now.',
+    };
+    this.interactionManager.registerInteractable(this.camp);
     this.add.rectangle(3170, 565, 46, 155, 0x3c564f).setStrokeStyle(4, 0x8ebbad).setDepth(3);
     this.add.text(3170, 460, 'RUINS BELOW', { fontFamily: 'monospace', fontSize: '11px', color: '#c7e5da', fontStyle: 'bold' }).setOrigin(0.5).setDepth(4);
-    this.ruinsEntrance = { x: 3170, y: 610, interactionRadius: 110, prompt: 'PRESS E TO ENTER ANCIENT RUINS', enabled: true, interact: () => this.enterRuins() }; this.interactionManager.registerInteractable(this.ruinsEntrance);
+    this.ruinsEntrance = {
+      id: 'ruins-entrance', name: 'Ancient Ruins', type: 'door', x: 3170, y: 610,
+      interactionRadius: 110, priority: 10, prompt: 'PRESS E TO ENTER ANCIENT RUINS', enabled: true,
+      interact: () => this.enterRuins(),
+      unavailableText: 'The entrance is not ready to be used.',
+    };
+    this.interactionManager.registerInteractable(this.ruinsEntrance);
     this.createTraveller();
-    this.satchel = { x: 1510, y: 610, interactionRadius: 105, prompt: 'PRESS E TO PICK UP BRASS COMPASS', enabled: false, interact: () => this.collectCompass() }; this.interactionManager.registerInteractable(this.satchel);
+    this.micaInteractable = {
+      id: 'mica-companion-wilderness', name: 'Mica', type: 'npc',
+      getInteractionPosition: () => ({ x: this.mica?.x ?? 0, y: this.mica?.y ?? 0 }),
+      interactionRadius: 72, priority: 5, prompt: 'PRESS E TO TALK TO MICA', enabled: true,
+      interact: () => this.talkToMica(),
+    };
+    this.interactionManager.registerInteractable(this.micaInteractable);
+    this.satchel = {
+      id: 'traveller-brass-compass', name: 'Brass Compass', type: 'discovery', x: 1510, y: 610,
+      interactionRadius: 105, priority: 7, prompt: 'PRESS E TO PICK UP BRASS COMPASS',
+      enabled: false, interact: () => this.collectCompass(),
+      unavailableText: 'The compass is not part of your current task.',
+    };
+    this.interactionManager.registerInteractable(this.satchel);
     this.compassMarker = this.add.container(1510, 578).setDepth(8).setVisible(false);
     const compassGlow = this.add.circle(0, 0, 25, 0xd8af64, 0.2);
     const compass = this.add.circle(0, 0, 10, 0xd8af64).setStrokeStyle(3, 0xf1d7a1);
@@ -209,10 +233,14 @@ export class WildernessScene extends Phaser.Scene {
   }
 
   registerDiscovery({ id, x, y, prompt, dialogue, reward, micaInterest = x }) {
-    const target = { x, y, interactionRadius: 105, prompt, enabled: !storyState.wilderness.discoveries.has(id), interact: () => {
+    const target = {
+      id: `wilderness-discovery-${id}`, name: id.replaceAll('-', ' '), type: 'discovery',
+      x, y, interactionRadius: 105, priority: 3, prompt,
+      enabled: !storyState.wilderness.discoveries.has(id),
+      interact: () => {
       if (storyState.wilderness.discoveries.has(id)) return false;
       storyState.wilderness.discoveries.add(id); target.enabled = false;
-      this.dialogueManager.startDialogue(`discovery-${id}`, dialogue, () => { this.micaAnimationController?.playReaction(this.time.now, 620); this.companionController.showInterest(micaInterest); this.showStatus(`DISCOVERY: ${reward}`); }); return true;
+      this.dialogueManager.startDialogue(`discovery-${id}`, dialogue, () => { this.companionController.showInterest(micaInterest); this.micaAnimationController?.react('delight', 800); this.showStatus(`DISCOVERY: ${reward}`); }); return true;
     }};
     this.interactionManager.registerInteractable(target);
   }
@@ -220,45 +248,49 @@ export class WildernessScene extends Phaser.Scene {
   createTraveller() {
     const sprite = this.add.circle(2180, 607, 20, 0x8d735c).setStrokeStyle(3, 0x2c302d).setDepth(10);
     this.add.text(2180, 558, 'TRAVELLER', { fontFamily: 'monospace', fontSize: '10px', color: '#e5c59c', fontStyle: 'bold' }).setOrigin(0.5).setDepth(11);
-    this.traveller = { x: sprite.x, y: sprite.y, interactionRadius: 115, prompt: 'PRESS E TO SPEAK WITH TRAVELLER', enabled: true, interact: () => this.talkToTraveller() }; this.interactionManager.registerInteractable(this.traveller);
+    this.traveller = {
+      id: 'lost-traveller-npc', name: 'Lost Traveller', type: 'npc',
+      x: sprite.x, y: sprite.y, interactionRadius: 115, priority: 9,
+      prompt: 'PRESS E TO SPEAK WITH TRAVELLER', enabled: true,
+      interact: () => this.talkToTraveller(),
+    };
+    this.interactionManager.registerInteractable(this.traveller);
   }
 
   createInput() { this.keys = this.input.keyboard.addKeys({ left: Phaser.Input.Keyboard.KeyCodes.A, right: Phaser.Input.Keyboard.KeyCodes.D, jump: Phaser.Input.Keyboard.KeyCodes.SPACE, interact: Phaser.Input.Keyboard.KeyCodes.E, leftArrow: Phaser.Input.Keyboard.KeyCodes.LEFT, rightArrow: Phaser.Input.Keyboard.KeyCodes.RIGHT, upArrow: Phaser.Input.Keyboard.KeyCodes.UP, choiceOne: Phaser.Input.Keyboard.KeyCodes.ONE, choiceTwo: Phaser.Input.Keyboard.KeyCodes.TWO }); }
   setupCamera() { this.cameras.main.setBounds(0, 0, WORLD_WIDTH, VIEW_HEIGHT); this.cameras.main.setDeadzone(260, 100); this.cameras.main.startFollow(this.player, true, 0.08, 0.08); }
 
-  update(time = 0) {
+  update() {
     if (!this.keys) return;
     if (this.pauseMenu?.update(!this.dialogueManager.isDialogueActive() && !this.choiceSystem.active)) return;
 
     if (this.choiceSystem.active) {
       if (Phaser.Input.Keyboard.JustDown(this.keys.choiceOne)) this.choiceSystem.choose(0);
       if (Phaser.Input.Keyboard.JustDown(this.keys.choiceTwo)) this.choiceSystem.choose(1);
-      const micaSnapshot = this.companionController.update(true);
-      this.updateCharacterAnimations(time, micaSnapshot);
+      this.companionController.update(true);
+      this.updateCharacterAnimations({ dialogue: false, blocked: true });
       return;
     }
-
     if (this.dialogueManager.isDialogueActive()) {
       if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.dialogueManager.advanceDialogue();
-      const micaSnapshot = this.companionController.update(true);
-      this.updateCharacterAnimations(time, micaSnapshot);
+      this.companionController.update(true);
+      this.updateCharacterAnimations({ dialogue: true, blocked: true });
       return;
     }
 
     this.updatePlayerMovement();
-    const micaSnapshot = this.companionController.update(this.movementLocked);
-    this.updateCharacterAnimations(time, micaSnapshot);
+    this.companionController.update(this.movementLocked);
+    this.updateCharacterAnimations({ dialogue: false, blocked: this.movementLocked });
     this.wildernessBackdrop.tilePositionX = this.cameras.main.scrollX * 0.14;
     this.storyTriggers.update(this.player);
-    this.micaLabel.setPosition(this.mica.x, this.mica.y - 42);
-    this.interactionManager.updateInteraction(this.player);
-    if (Phaser.Input.Keyboard.JustDown(this.keys.interact)) this.interactionManager.interact(this.player);
+    this.micaLabel.setPosition(this.mica.x, this.mica.y - 66);
+    const interactionPressed = Phaser.Input.Keyboard.JustDown(this.keys.interact);
+    this.interactionManager.update(this.player, () => this.playerAnimationController?.playAction('interact', 420), interactionPressed);
   }
 
-  updateCharacterAnimations(time, micaSnapshot) {
-    this.playerAnimationController?.updateFromPhysics(time, { interactionActive: this.movementLocked });
-    this.micaAnimationController?.update(micaSnapshot, time);
-    if (this.micaLabel?.active && this.mica?.active) this.micaLabel.setPosition(this.mica.x, this.mica.y - 42);
+  updateCharacterAnimations({ dialogue = false, blocked = false } = {}) {
+    this.playerAnimationController?.updateFromBody(this.player?.body, { locked: blocked, dialogue });
+    this.micaAnimationController?.update({ dialogue, blocked });
   }
 
   updatePlayerMovement() {
@@ -268,8 +300,44 @@ export class WildernessScene extends Phaser.Scene {
     if ((Phaser.Input.Keyboard.JustDown(this.keys.jump) || Phaser.Input.Keyboard.JustDown(this.keys.upArrow)) && this.player.body.blocked.down) this.player.setVelocityY(-JUMP_SPEED);
   }
 
-  setMovementLocked(locked) { this.movementLocked = locked; this.playerAnimationController?.setInteractionActive(locked); this.micaAnimationController?.setDialogueActive(locked); if (locked) { this.player?.setVelocityX(0); this.mica?.setVelocityX(0); } }
-  startOneTimeConversation(id, dialogue) { if (this.dialogueManager.isDialogueActive()) return; storyState.wilderness.conversations.add(id); this.dialogueManager.startDialogue(`wilderness-${id}`, dialogue); }
+  setMovementLocked(locked) {
+    this.movementLocked = locked;
+    if (locked) {
+      this.player?.setVelocity(0, 0);
+      this.mica?.setVelocityX(0);
+      this.interactionManager?.clearActiveTarget(true);
+    }
+  }
+
+  startOneTimeConversation(id, dialogue) {
+    if (this.dialogueManager.isDialogueActive() || storyState.wilderness.conversations.has(id)) return false;
+    const started = this.dialogueManager.startDialogue(`wilderness-${id}`, dialogue);
+    if (started) storyState.wilderness.conversations.add(id);
+    return started;
+  }
+
+  talkToMica() {
+    let lines;
+    if (storyState.wilderness.lostTraveller === 'accepted') {
+      lines = [
+        { speaker: 'MICA', text: 'The traveller looked frightened, not careless. I hope the compass helps them find their way.' },
+        { speaker: 'KERN', text: 'We will find it. We should finish what we promised.' },
+      ];
+    } else if (storyState.wilderness.campRested) {
+      lines = [
+        { speaker: 'MICA', text: 'I slept better than I expected. Do not mistake that for wanting to stay here.' },
+        { speaker: 'KERN', text: 'I would not. There are still questions waiting for us.' },
+      ];
+    } else {
+      lines = [
+        { speaker: 'MICA', text: 'The trail keeps changing, but the old stone markings all point east.' },
+        { speaker: 'KERN', text: 'Then we keep moving. I want to know why they feel familiar.' },
+      ];
+    }
+    const started = this.dialogueManager.startDialogue('mica-companion-wilderness', lines);
+    if (started) this.micaAnimationController?.react('concerned', 650);
+    return started;
+  }
 
   talkToTraveller() {
     const state = storyState.wilderness.lostTraveller;
@@ -310,6 +378,7 @@ export class WildernessScene extends Phaser.Scene {
   enterRuins() {
     gameState.updateFromScene('AncientRuinsScene', { x: 155, y: 590 }, null, 'ruins-entrance');
     saveManager.saveGame();
+    this.setMovementLocked(true);
     return this.sceneTransition.transitionTo('AncientRuinsScene');
   }
   restAtCamp() { if (storyState.wilderness.campRested) return this.dialogueManager.startDialogue('camp-repeat', [{ speaker: 'MICA', text: 'The fire is warm. We should remember this place.' }]); storyState.wilderness.campRested = true; return this.dialogueManager.startDialogue('camp-rest', campDialogue, () => { this.companionController.showInterest(2990, { duration: 2600 }); this.saveProgress(); this.showStatus('CAMP RESTED: Progress saved at the campfire.'); }); }
@@ -318,5 +387,5 @@ export class WildernessScene extends Phaser.Scene {
   saveProgress() { gameState.updateFromScene('WildernessScene', this.player, this.sideMission, 'wayfarer-camp'); const saved = saveManager.saveGame(); if (saved) this.showStatus('GAME SAVED'); return saved; }
   returnToMenu() { gameState.updateFromScene('WildernessScene', this.player, this.sideMission, 'wayfarer-camp'); this.scene.start('MainMenuScene'); }
   openSettings() { gameState.updateFromScene('WildernessScene', this.player, this.sideMission, 'wayfarer-camp'); this.scene.start('SettingsScene', { returnScene: 'WildernessScene' }); }
-  shutdown() { this.dialogueManager?.destroy(); this.choiceSystem?.destroy(); this.interactionManager?.destroy(); this.objectiveTracker?.destroy(); this.pauseMenu?.destroy(); this.playerAnimationController?.destroy(); this.micaAnimationController?.destroy(); this.companionController?.destroy(); }
+  shutdown() { this.dialogueManager?.destroy(); this.choiceSystem?.destroy(); this.interactionManager?.destroy(); this.objectiveTracker?.destroy(); this.pauseMenu?.destroy(); this.playerAnimationController?.destroy(); this.micaAnimationController?.destroy(); }
 }
