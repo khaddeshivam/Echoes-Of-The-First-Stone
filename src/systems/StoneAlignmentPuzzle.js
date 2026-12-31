@@ -1,9 +1,15 @@
 /** Stores rotatable stone states and reports a solution exactly once. */
 export class StoneAlignmentPuzzle {
   constructor(stones, onSolved) {
-    this.stones = stones.map((stone) => ({ ...stone, state: 0 }));
+    this.stones = stones.map((stone) => ({
+      ...stone,
+      state: Number.isInteger(stone.state) ? ((stone.state % 4) + 4) % 4 : 0,
+    }));
     this.onSolved = onSolved;
-    this.solved = false;
+    // Restored completed puzzles are already solved; loading must not replay
+    // their completion callback or duplicate chapter progression.
+    this.solved = this.stones.length > 0
+      && this.stones.every((stone) => stone.state === stone.target);
   }
 
   rotate(stoneId) {

@@ -10,5 +10,10 @@ export const storyState = {
     discoveries: new Set(),
     memoryFragments: new Set(),
     chapterComplete: false,
+    puzzles: {
+      pressurePlateActive: false,
+      alignmentStates: {},
+      openedDoors: new Set(),
+    },
   },
 };

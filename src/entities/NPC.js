@@ -5,7 +5,10 @@ export class NPC {
   constructor(scene, interactionManager, dialogueManager, config) {
     this.interactionManager = interactionManager;
     this.dialogueManager = dialogueManager;
+    this.id = config.id ?? `npc-${String(config.name || 'character').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    this.type = 'npc';
     this.name = config.name;
+    this.priority = config.priority ?? 5;
     this.dialogueId = config.dialogueId;
     this.dialogueData = config.dialogueData;
     this.onDialogueComplete = config.onDialogueComplete;
@@ -13,6 +16,7 @@ export class NPC {
     this.prompt = config.prompt ?? `PRESS E TO TALK TO ${this.name.toUpperCase()}`;
     this.enabled = true;
     this.destroyed = false;
+    this.isAvailable = typeof config.isAvailable === 'function' ? config.isAvailable : null;
     this.sprite = scene.add.sprite(config.x, config.y, config.texture).setDepth(config.depth ?? 5);
     this.label = scene.add.text(config.x, config.y - 42, this.name.toUpperCase(), {
       fontFamily: 'monospace', fontSize: '11px', color: config.nameColor ?? '#f0dfbd', fontStyle: 'bold',
@@ -29,7 +33,14 @@ export class NPC {
     this.dialogueId = dialogueId;
   }
 
+  getInteractionPosition() {
+    return this.sprite?.active ? { x: this.sprite.x, y: this.sprite.y } : null;
+  }
+
+  setEnabled(enabled) { this.enabled = Boolean(enabled); }
+
   interact(player) {
+    if (this.destroyed || !this.enabled) return false;
     this.facePlayer(player);
     return this.dialogueManager.startDialogue(this.dialogueId, this.dialogueData, this.onDialogueComplete);
   }

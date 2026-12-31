@@ -14,8 +14,10 @@ export class ChoiceSystem {
     this.container.add([panel, this.title, this.optionOne, this.optionTwo, this.hint]);
   }
 
-  show({ title, options, onSelect }) {
-    if (this.active) return false;
+  show({ title, options, onSelect } = {}) {
+    const validOptions = Array.isArray(options) && options.length === 2
+      && options.every((option) => typeof option?.label === 'string' && option.label.trim().length > 0);
+    if (this.active || typeof title !== 'string' || !title.trim() || !validOptions || typeof onSelect !== 'function') return false;
     this.active = true;
     this.resolved = false;
     this.onSelect = onSelect;
@@ -37,10 +39,16 @@ export class ChoiceSystem {
   }
 
   hide() {
+    if (!this.active) return false;
     this.active = false;
+    this.onSelect = null;
     this.container.setVisible(false);
     this.onActiveChange(false);
+    return true;
   }
 
-  destroy() { this.container.destroy(true); }
+  destroy() {
+    this.hide();
+    this.container.destroy(true);
+  }
 }

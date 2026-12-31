@@ -15,13 +15,23 @@ const cloneStory = () => ({
     discoveries: [...storyState.ruins.discoveries],
     memoryFragments: [...storyState.ruins.memoryFragments],
     chapterComplete: storyState.ruins.chapterComplete,
+    puzzles: {
+      pressurePlateActive: Boolean(storyState.ruins.puzzles?.pressurePlateActive),
+      alignmentStates: { ...(storyState.ruins.puzzles?.alignmentStates ?? {}) },
+      openedDoors: [...(storyState.ruins.puzzles?.openedDoors ?? [])],
+    },
   },
 });
 
 const resetRuntimeStory = () => {
   storyState.trappedWorkerDecision = null;
   storyState.wilderness = { discoveries: new Set(), conversations: new Set(), lostTraveller: 'unstarted', campRested: false };
-  storyState.ruins = { discoveries: new Set(), memoryFragments: new Set(), chapterComplete: false };
+  storyState.ruins = {
+    discoveries: new Set(),
+    memoryFragments: new Set(),
+    chapterComplete: false,
+    puzzles: { pressurePlateActive: false, alignmentStates: {}, openedDoors: new Set() },
+  };
 };
 
 /** The only source of serializable game progress. Phaser objects never enter this state. */
@@ -78,9 +88,16 @@ export class GameStateManager {
       discoveries: new Set(runtime.wilderness?.discoveries || []), conversations: new Set(runtime.wilderness?.conversations || []),
       lostTraveller: runtime.wilderness?.lostTraveller || 'unstarted', campRested: Boolean(runtime.wilderness?.campRested),
     };
+    const savedPuzzles = runtime.ruins?.puzzles ?? {};
     storyState.ruins = {
-      discoveries: new Set(runtime.ruins?.discoveries || []), memoryFragments: new Set(runtime.ruins?.memoryFragments || []),
+      discoveries: new Set(runtime.ruins?.discoveries || []),
+      memoryFragments: new Set(runtime.ruins?.memoryFragments || []),
       chapterComplete: Boolean(runtime.ruins?.chapterComplete),
+      puzzles: {
+        pressurePlateActive: Boolean(savedPuzzles.pressurePlateActive),
+        alignmentStates: { ...(savedPuzzles.alignmentStates ?? {}) },
+        openedDoors: new Set(savedPuzzles.openedDoors ?? []),
+      },
     };
     return this.getState();
   }
