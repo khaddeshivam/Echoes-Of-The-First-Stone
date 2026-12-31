@@ -1,99 +1,389 @@
 import Phaser from 'phaser';
 import { GAME_CONFIG } from '../config/GameSettings.js';
+import { InteractionPrompt } from '../ui/InteractionPrompt.js';
 
-/** Reusable proximity-based interaction manager for NPCs, signs and objects. */
+const DEFAULT_RANGE = GAME_CONFIG.interaction.defaultRange;
+const DISABLED = false;
+
+/**
+ * One interaction registry for modern config objects and older interactable
+ * instances. Existing registerInteractable/updateInteraction/interact calls
+ * remain supported while new scenes can use register/update.
+ */
 export class InteractionManager {
-  constructor(scene, options = {}) {
-    this.scene = scene;
-    this.range = options.range ?? GAME_CONFIG.interaction.defaultRange;
+  constructor(sceneOrPrompt, optionsOrLockedCheck = {}, legacyOptions = {}) {
+    this.scene = null;
     this.targets = new Map();
+    this.sourceIds = new WeakMap();
+    this.nextLegacyId = 1;
     this.activeTarget = null;
-    this.interactKey = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
+    this.destroyed = false;
+    this.handlingInteraction = false;
+    this.feedbackHandler = null;
+    this.lastTargetId = null;
 
-    this.promptBackground = scene.add.rectangle(
-      GAME_CONFIG.width / 2, GAME_CONFIG.height - 54, 330, 42, 0x101820, 0.94,
-    ).setStrokeStyle(1, 0xc7a86d, 0.85)
-      .setScrollFactor(0)
-      .setDepth(90)
-      .setVisible(false);
+    const isScene = Boolean(sceneOrPrompt?.input?.keyboard && sceneOrPrompt?.add);
+    if (isScene) {
+      this.mode = 'scene';
+      this.scene = sceneOrPrompt;
+      const options = optionsOrLockedCheck && typeof optionsOrLockedCheck === 'object'
+        ? optionsOrLockedCheck
+        : {};
+      this.isLocked = options.isLocked ?? (() => false);
+      this.feedbackHandler = options.onFeedback ?? null;
+      // Reuse a scene-owned key when the scene already handles E for dialogue,
+      // memory panels, or choices. This prevents duplicate key registration.
+      this.interactKey = options.externalInput === true
+        ? null
+        : this.scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
+      this.prompt = new InteractionPrompt(this.scene, options.promptOptions);
+      this.promptText = null;
+    } else {
+      // Compatibility mode for scenes that used to own the prompt Text object.
+      this.mode = 'legacy';
+      this.promptText = sceneOrPrompt;
+      this.scene = sceneOrPrompt?.scene ?? null;
+      this.isLocked = typeof optionsOrLockedCheck === 'function' ? optionsOrLockedCheck : (() => false);
+      this.feedbackHandler = legacyOptions.onFeedback ?? null;
+      this.interactKey = null;
+      this.prompt = null;
+      this.promptText?.setVisible(false);
+    }
 
-    this.promptText = scene.add.text(
-      GAME_CONFIG.width / 2, GAME_CONFIG.height - 54, '',
-      {
-        fontFamily: 'monospace',
-        fontSize: '13px',
-        color: '#f3dfb8',
-        fontStyle: 'bold',
-      },
-    ).setOrigin(0.5).setScrollFactor(0).setDepth(91).setVisible(false);
+    this.scene?.events?.once(Phaser.Scenes.Events.SHUTDOWN, this.destroy, this);
   }
 
-  register({ id, object, label, range = this.range, onInteract, enabled = true }) {
-    if (!id || !object || typeof onInteract !== 'function') {
-      throw new Error('InteractionManager.register requires id, object and onInteract.');
-    }
-    if (this.targets.has(id)) this.unregister(id);
+  setFeedbackHandler(handler) {
+    this.feedbackHandler = typeof handler === 'function' ? handler : null;
+  }
 
-    const target = { id, object, label: label ?? 'Interact', range, onInteract, enabled };
-    this.targets.set(id, target);
+  register({
+    id,
+    object,
+    name,
+    type = 'object',
+    label,
+    prompt,
+    range = DEFAULT_RANGE,
+    horizontalRange,
+    verticalRange,
+    priority = 0,
+    onInteract,
+    interact,
+    enabled = true,
+    isAvailable,
+    canInteract,
+    condition,
+    successText,
+    unavailableText,
+    getPrompt,
+    getInteractionPosition,
+    completed = false,
+    repeatable = false,
+  }) {
+    if (!id || !object || (typeof onInteract !== 'function' && typeof interact !== 'function')) {
+      throw new Error('InteractionManager.register requires id, object and an interaction callback.');
+    }
+    const source = {
+      id, object, name, type, label, prompt, range, horizontalRange, verticalRange,
+      priority, onInteract: onInteract ?? interact, enabled, isAvailable, canInteract,
+      condition, successText, unavailableText, completed, repeatable,
+      getPrompt,
+      getInteractionPosition,
+    };
+    return this.addTarget(source, { id, object, callbackStyle: 'context' });
+  }
+
+  /** Registers legacy NPCs and plain objects with an interact(player) method. */
+  registerInteractable(source) {
+    if (!source || (typeof source.interact !== 'function' && typeof source.onInteract !== 'function')) {
+      throw new Error('registerInteractable requires an object with interact() or onInteract().');
+    }
+    const id = source.id ?? `legacy-interactable-${this.nextLegacyId++}`;
+    this.sourceIds.set(source, id);
+    return this.addTarget(source, {
+      id,
+      object: source.object ?? source.sprite ?? source,
+      callbackStyle: source.onInteract ? 'context' : 'legacy',
+    });
+  }
+
+  addTarget(source, { id, object, callbackStyle }) {
+    if (this.targets.has(id)) this.unregister(id);
+    const record = { id, source, object, callbackStyle, registeredAt: this.scene?.time?.now ?? 0, destroyListener: null };
+    if (object && typeof object.once === 'function') {
+      record.destroyListener = () => this.unregister(id);
+      object.once(Phaser.GameObjects.Events.DESTROY, record.destroyListener);
+    }
+    this.targets.set(id, record);
     return () => this.unregister(id);
   }
 
-  unregister(id) {
-    if (this.activeTarget?.id === id) this.setActiveTarget(null);
+  unregister(idOrSource) {
+    const id = typeof idOrSource === 'string' ? idOrSource : this.sourceIds.get(idOrSource);
+    if (!id) return false;
+    const record = this.targets.get(id);
+    if (!record) return false;
+    if (this.activeTarget?.id === id) this.clearActiveTarget(true);
+    if (record.destroyListener && record.object?.off) {
+      record.object.off(Phaser.GameObjects.Events.DESTROY, record.destroyListener);
+    }
     return this.targets.delete(id);
   }
 
-  setEnabled(id, enabled) {
-    const target = this.targets.get(id);
-    if (target) target.enabled = Boolean(enabled);
+  unregisterInteractable(source) {
+    return this.unregister(source);
+  }
+
+  setEnabled(idOrSource, enabled) {
+    const id = typeof idOrSource === 'string' ? idOrSource : this.sourceIds.get(idOrSource);
+    const record = this.targets.get(id);
+    if (!record) return false;
+    record.source.enabled = Boolean(enabled);
+    if (!record.source.enabled && this.activeTarget?.id === id) this.clearActiveTarget();
+    return true;
+  }
+
+  setCompleted(idOrSource, completed = true) {
+    const id = typeof idOrSource === 'string' ? idOrSource : this.sourceIds.get(idOrSource);
+    const record = this.targets.get(id);
+    if (!record) return false;
+    record.source.completed = Boolean(completed);
+    if (record.source.completed && this.activeTarget?.id === id) this.clearActiveTarget();
+    return true;
+  }
+
+  getPosition(record) {
+    const source = record.source;
+    try {
+      const supplied = source.getInteractionPosition?.({ scene: this.scene, target: source });
+      if (supplied && Number.isFinite(supplied.x) && Number.isFinite(supplied.y)) return supplied;
+    } catch (error) {
+      console.warn(`[InteractionManager] Position resolver failed for \"${record.id}\".`, error);
+      return null;
+    }
+    const object = record.object;
+    const x = Number.isFinite(source.x) ? source.x : object?.x;
+    const y = Number.isFinite(source.y) ? source.y : object?.y;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return { x, y };
+  }
+
+  isObjectActive(record) {
+    const source = record.source;
+    const object = record.object;
+    if (source.destroyed || source.active === DISABLED) return false;
+    if (source.sprite === null && 'sprite' in source) return false;
+    if (object && object.active === false) return false;
+    if (object?.body && object.body.enable === false) return false;
+    return true;
+  }
+
+  isAvailable(record, player) {
+    const source = record.source;
+    const context = { scene: this.scene, player, target: source, record };
+    const evaluate = (value) => (typeof value === 'function' ? value(context) : value);
+    try {
+      if (!this.isObjectActive(record)) return false;
+      if (evaluate(source.enabled) === false) return false;
+      if (source.completed && source.repeatable !== true) return false;
+      if (source.isAvailable && evaluate(source.isAvailable) === false) return false;
+      if (source.canInteract && evaluate(source.canInteract) === false) return false;
+      if (source.condition && evaluate(source.condition) === false) return false;
+      return true;
+    } catch (error) {
+      console.warn(`[InteractionManager] Availability check failed for "${record.id}".`, error);
+      return false;
+    }
+  }
+
+  measureDistance(player, record) {
+    const position = this.getPosition(record);
+    if (!position) return null;
+    const source = record.source;
+    const horizontalRange = Math.max(1, source.horizontalRange ?? source.range ?? source.interactionRadius ?? DEFAULT_RANGE);
+    const verticalRange = Math.max(1, source.verticalRange ?? Math.max(54, horizontalRange * 0.72));
+    const dx = Math.abs(player.x - position.x);
+    // Arcade sprites in this project use bottom-center origins. Compare with
+    // target Y in world space rather than requiring exact vertical alignment.
+    const playerY = player.body?.center?.y ?? player.y;
+    const dy = Math.abs(playerY - position.y);
+    const normalized = Math.sqrt((dx / horizontalRange) ** 2 + (dy / verticalRange) ** 2);
+    return { dx, dy, normalized, inRange: normalized <= 1 };
   }
 
   findNearest(player) {
-    let nearest = null;
-    let nearestDistance = Infinity;
-    const playerX = player.x;
-    const playerY = player.y;
+    if (!player?.active) return null;
+    const candidates = [];
+    for (const record of this.targets.values()) {
+      if (!this.isAvailable(record, player)) continue;
+      const distance = this.measureDistance(player, record);
+      if (!distance?.inRange) continue;
+      candidates.push({ record, distance, priority: Number(record.source.priority) || 0 });
+    }
+    candidates.sort((a, b) => {
+      const difference = a.distance.normalized - b.distance.normalized;
+      if (Math.abs(difference) > 0.06) return difference;
+      return b.priority - a.priority || difference;
+    });
+    return candidates[0]?.record ?? null;
+  }
 
-    for (const target of this.targets.values()) {
-      if (!target.enabled || !target.object.active) continue;
-      const distance = Phaser.Math.Distance.Between(playerX, playerY, target.object.x, target.object.y);
-      if (distance <= target.range && distance < nearestDistance) {
-        nearest = target;
-        nearestDistance = distance;
+  getPromptLabel(record) {
+    const source = record.source;
+    let candidate;
+    try {
+      candidate = typeof source.getPrompt === 'function'
+        ? source.getPrompt({ scene: this.scene, target: source })
+        : (source.promptText ?? source.prompt ?? source.label ?? `INTERACT WITH ${source.name ?? 'OBJECT'}`);
+    } catch (error) {
+      console.warn(`[InteractionManager] Prompt resolver failed for "${record.id}".`, error);
+      candidate = source.label ?? source.name ?? 'INTERACT';
+    }
+    return String(candidate || 'INTERACT').replace(/^\s*(PRESS\s+)?E\s+TO\s+/i, '').trim();
+  }
+
+  setActiveTarget(record, immediate = false) {
+    const sameTarget = record?.id === this.activeTarget?.id;
+    this.activeTarget = record;
+    if (record) {
+      // Re-resolve the prompt each frame so quest-state changes (for example,
+      // the traveller's return-compass prompt) update without changing target.
+      const label = this.getPromptLabel(record);
+      this.prompt?.show(label);
+      if (this.promptText?.active) {
+        const text = `PRESS E TO ${label}`;
+        if (this.promptText.text !== text) this.promptText.setText(text);
+        this.promptText.setVisible(true);
       }
+      if (!sameTarget) this.emitFeedback('target-changed', record, null);
+    } else {
+      this.prompt?.hide(immediate);
+      this.promptText?.setVisible(false);
+    }
+  }
+
+  clearActiveTarget(immediate = false) {
+    this.setActiveTarget(null, immediate);
+  }
+
+  emitFeedback(type, record, message = null, extra = {}) {
+    const payload = {
+      type,
+      targetId: record?.id ?? null,
+      targetName: record?.source?.name ?? record?.source?.label ?? null,
+      interactionType: record?.source?.type ?? 'object',
+      message,
+      ...extra,
+    };
+    try {
+      this.feedbackHandler?.(payload);
+    } catch (error) {
+      console.error('[InteractionManager] Feedback handler failed.', error);
+    }
+    try {
+      this.scene?.events?.emit('game:interaction-feedback', payload);
+    } catch (error) {
+      console.error('[InteractionManager] Feedback event listener failed.', error);
+    }
+    return payload;
+  }
+
+  update(player, onInteractionStart = null, interactionPressed = null) {
+    if (this.destroyed || this.mode !== 'scene') return null;
+    if (this.isLocked?.() || !player?.active) {
+      this.clearActiveTarget();
+      return null;
+    }
+    const nearest = this.findNearest(player);
+    this.setActiveTarget(nearest);
+    const pressed = typeof interactionPressed === 'boolean'
+      ? interactionPressed
+      : Boolean(this.interactKey && Phaser.Input.Keyboard.JustDown(this.interactKey));
+    if (nearest && pressed) {
+      const success = this.interact(player);
+      if (success) onInteractionStart?.(nearest);
     }
     return nearest;
   }
 
-  setActiveTarget(target) {
-    this.activeTarget = target;
-    const visible = Boolean(target);
-    this.promptBackground.setVisible(visible);
-    this.promptText.setVisible(visible);
-    if (target) this.promptText.setText(`E   ${target.label}`);
+  // Legacy method names are retained for scenes and NPCs not yet migrated.
+  findNearestInteractable(player) {
+    const record = this.findNearest(player);
+    return record?.source ?? null;
   }
 
-  update(player, onInteractionStart = null) {
-    if (!player?.active) {
-      this.setActiveTarget(null);
-      return;
+  updateInteraction(player) {
+    if (this.destroyed || this.isLocked?.() || !player?.active) {
+      this.clearActiveTarget();
+      return null;
     }
-
     const nearest = this.findNearest(player);
-    if (nearest?.id !== this.activeTarget?.id) this.setActiveTarget(nearest);
+    this.setActiveTarget(nearest);
+    return nearest?.source ?? null;
+  }
 
-    if (nearest && Phaser.Input.Keyboard.JustDown(this.interactKey)) {
-      onInteractionStart?.(nearest);
-      nearest.onInteract({ scene: this.scene, player, target: nearest });
+  interact(player) {
+    if (this.destroyed || this.handlingInteraction || this.isLocked?.() || !player?.active || !this.activeTarget) return false;
+    const record = this.activeTarget;
+    if (!this.isAvailable(record, player)) {
+      const message = record.source.unavailableText ?? 'That interaction is not available right now.';
+      this.emitFeedback('unavailable', record, message);
+      this.clearActiveTarget();
+      return false;
     }
+    const distance = this.measureDistance(player, record);
+    if (!distance?.inRange) {
+      this.clearActiveTarget();
+      return false;
+    }
+
+    const source = record.source;
+    const callback = source.onInteract ?? source.interact;
+    if (typeof callback !== 'function') return false;
+    this.handlingInteraction = true;
+    let result;
+    try {
+      const context = { scene: this.scene, player, target: source, record, distance };
+      this.emitFeedback('started', record, null);
+      result = record.callbackStyle === 'legacy' ? callback.call(source, player, context) : callback.call(source, context);
+    } catch (error) {
+      console.error(`[InteractionManager] Interaction failed for "${record.id}".`, error);
+      this.emitFeedback('error', record, 'The interaction could not be completed.', { error });
+      this.handlingInteraction = false;
+      return false;
+    }
+    this.handlingInteraction = false;
+
+    if (result === false) {
+      const message = source.unavailableText ?? null;
+      this.emitFeedback('unavailable', record, message);
+      return false;
+    }
+
+    this.emitFeedback('completed', record, source.successText ?? null);
+    this.clearActiveTarget();
+    return true;
   }
 
   destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    for (const record of this.targets.values()) {
+      if (record.destroyListener && record.object?.off) {
+        record.object.off(Phaser.GameObjects.Events.DESTROY, record.destroyListener);
+      }
+    }
     this.targets.clear();
     this.activeTarget = null;
-    this.promptBackground?.destroy();
-    this.promptText?.destroy();
+    if (this.interactKey && this.scene?.input?.keyboard) {
+      this.scene.input.keyboard.removeKey(this.interactKey, true);
+    }
+    this.prompt?.destroy();
+    this.promptText?.setVisible(false);
+    this.prompt = null;
+    this.promptText = null;
     this.scene = null;
+    this.feedbackHandler = null;
   }
 }
