@@ -12,6 +12,7 @@ import { ObjectiveTracker } from '../ui/ObjectiveTracker.js';
 import { gameState } from '../systems/GameStateManager.js';
 import { saveManager } from '../systems/SaveManager.js';
 import { PauseMenu } from '../ui/PauseMenu.js';
+import { NotificationFeed } from '../ui/NotificationFeed.js';
 import { preloadCharacterSheets, registerCharacterAnimations } from '../systems/CharacterAnimationRegistry.js';
 import { PlayerAnimationController } from '../systems/PlayerAnimationController.js';
 import { MicaAnimationController } from '../systems/MicaAnimationController.js';
@@ -37,6 +38,7 @@ export class WildernessScene extends Phaser.Scene {
     this.createCharacters();
     if (this.scene.settings.data?.loaded) gameState.applyPosition(this.player);
     this.createHud();
+    this.notificationFeed = new NotificationFeed(this);
     this.createSystems();
     this.createInteractables();
     this.restoreSavedProgress();
@@ -383,7 +385,7 @@ export class WildernessScene extends Phaser.Scene {
   }
   restAtCamp() { if (storyState.wilderness.campRested) return this.dialogueManager.startDialogue('camp-repeat', [{ speaker: 'MICA', text: 'The fire is warm. We should remember this place.' }]); storyState.wilderness.campRested = true; return this.dialogueManager.startDialogue('camp-rest', campDialogue, () => { this.companionController.showInterest(2990, { duration: 2600 }); this.saveProgress(); this.showStatus('CAMP RESTED: Progress saved at the campfire.'); }); }
   handleSideMissionEvent(event) { if (event.type === 'objective') this.objectiveTracker.showMission('SIDE MISSION: THE LOST TRAVELLER', event.text); if (event.type === 'complete') this.objectiveTracker.showCompletion('SIDE OBJECTIVE COMPLETE'); if (event.type === 'missionComplete') this.objectiveTracker.showCompletion('SIDE MISSION COMPLETE'); }
-  showStatus(message) { this.statusText.setText(message); }
+  showStatus(message, type = 'info') { if (this.notificationFeed) this.notificationFeed.show(message, { type, duration: 3000 }); else this.statusText?.setText(message); }
   saveProgress() { gameState.updateFromScene('WildernessScene', this.player, this.sideMission, 'wayfarer-camp'); const saved = saveManager.saveGame(); if (saved) this.showStatus('GAME SAVED'); return saved; }
   returnToMenu() { gameState.updateFromScene('WildernessScene', this.player, this.sideMission, 'wayfarer-camp'); this.scene.start('MainMenuScene'); }
   openSettings() { gameState.updateFromScene('WildernessScene', this.player, this.sideMission, 'wayfarer-camp'); this.scene.start('SettingsScene', { returnScene: 'WildernessScene' }); }

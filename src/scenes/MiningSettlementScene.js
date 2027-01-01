@@ -5,6 +5,10 @@ import { PlayerController } from '../systems/PlayerController.js';
 import { PlayerAnimationController } from '../systems/PlayerAnimationController.js';
 import { CameraController } from '../systems/CameraController.js';
 import { InteractionManager } from '../systems/InteractionManager.js';
+import { NotificationFeed } from '../ui/NotificationFeed.js';
+import { PauseMenu } from '../ui/PauseMenu.js';
+import { gameState } from '../systems/GameStateManager.js';
+import { saveManager } from '../systems/SaveManager.js';
 import { preloadCharacterSheets, registerCharacterAnimations } from '../systems/CharacterAnimationRegistry.js';
 
 const { width: VIEW_WIDTH, height: VIEW_HEIGHT } = GAME_CONFIG;
@@ -33,12 +37,24 @@ export class MiningSettlementScene extends Phaser.Scene {
     AssetManager.createFallbackTextures(this);
     this.createWorld();
     this.createPlayer();
+    if (this.scene.settings.data?.loaded) gameState.applyPosition(this.player);
     this.createHud();
+    this.notificationFeed = new NotificationFeed(this);
     this.createInteractionSystem();
     this.setupCamera();
 
     this.physics.add.collider(this.player, this.platforms);
     this.physics.add.collider(this.player, this.ground);
+
+    this.pauseMenu = new PauseMenu(this, {
+      onSave: () => this.saveProgress(),
+      onReturnToMenu: () => this.returnToMenu(),
+      onSettings: () => this.openSettings(),
+      onStateChange: (active) => {
+        this.playerController?.setEnabled(!active);
+        if (active) this.interactionManager?.clearActiveTarget(true);
+      },
+    });
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.handleShutdown, this);
     this.showStatus('Explore the work yard. Approach the sign and press E.');
@@ -238,7 +254,7 @@ export class MiningSettlementScene extends Phaser.Scene {
     objectivePanel.setAlpha(0.96);
 
     this.add.text(VIEW_WIDTH - 26, VIEW_HEIGHT - 25,
-      'A / D  MOVE     SPACE / W  JUMP     E  INTERACT', {
+      'A / D  MOVE     SPACE / W  JUMP     E  INTERACT     ESC  PAUSE', {
         fontFamily: 'monospace', fontSize: '10px', color: '#c2cbc4',
         backgroundColor: '#111820dd', padding: { x: 11, y: 8 },
       }).setOrigin(1, 1).setScrollFactor(0).setDepth(72);
@@ -280,6 +296,7 @@ export class MiningSettlementScene extends Phaser.Scene {
 
   update(time, delta) {
     if (!this.player || !this.playerController) return;
+    if (this.pauseMenu?.update(true)) return;
 
     const movement = this.playerController.update(time, delta);
     this.animationController.update(movement, time);
@@ -292,27 +309,45 @@ export class MiningSettlementScene extends Phaser.Scene {
     }
   }
 
-  showStatus(message) {
+  showStatus(message, type = 'info') {
+    if (this.notificationFeed) {
+      this.notificationFeed.show(message, { type, duration: 3000 });
+      return;
+    }
     if (!this.statusText || !this.statusBackground) return;
     if (this.statusTween) this.statusTween.stop();
     this.statusText.setText(message).setAlpha(1).setVisible(true);
     this.statusBackground.setAlpha(0.94).setVisible(true);
-
     this.time.delayedCall(3600, () => {
       this.statusTween = this.tweens.add({
-        targets: [this.statusText, this.statusBackground],
-        alpha: 0,
-        duration: 350,
-        onComplete: () => {
-          this.statusText.setVisible(false);
-          this.statusBackground.setVisible(false);
-        },
+        targets: [this.statusText, this.statusBackground], alpha: 0, duration: 350,
+        onComplete: () => { this.statusText.setVisible(false); this.statusBackground.setVisible(false); },
       });
     });
   }
 
+  saveProgress() {
+    gameState.updateFromScene('MiningSettlementScene', this.player, null, 'work-yard');
+    const saved = saveManager.saveGame();
+    if (saved) this.showStatus('GAME SAVED', 'success');
+    else this.showStatus('SAVE UNAVAILABLE — CHECK BROWSER STORAGE.', 'warning');
+    return saved;
+  }
+
+  returnToMenu() {
+    gameState.updateFromScene('MiningSettlementScene', this.player, null, 'work-yard');
+    this.scene.start('MainMenuScene');
+  }
+
+  openSettings() {
+    gameState.updateFromScene('MiningSettlementScene', this.player, null, 'work-yard');
+    this.scene.start('SettingsScene', { returnScene: 'MiningSettlementScene' });
+  }
+
   handleShutdown() {
     this.statusTween?.stop();
+    this.pauseMenu?.destroy();
+    this.notificationFeed?.destroy();
     this.interactionManager?.destroy();
     this.animationController?.destroy();
     this.playerController?.destroy();

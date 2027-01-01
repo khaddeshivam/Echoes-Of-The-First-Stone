@@ -15,6 +15,7 @@ import { ObjectiveTracker } from '../ui/ObjectiveTracker.js';
 import { gameState } from '../systems/GameStateManager.js';
 import { saveManager } from '../systems/SaveManager.js';
 import { PauseMenu } from '../ui/PauseMenu.js';
+import { NotificationFeed } from '../ui/NotificationFeed.js';
 import { preloadCharacterSheets, registerCharacterAnimations } from '../systems/CharacterAnimationRegistry.js';
 import { PlayerAnimationController } from '../systems/PlayerAnimationController.js';
 import { MicaAnimationController } from '../systems/MicaAnimationController.js';
@@ -43,6 +44,7 @@ export class AncientRuinsScene extends Phaser.Scene {
     this.createTextures(); this.createWorld(); this.createCharacters();
     if (this.scene.settings.data?.loaded) gameState.applyPosition(this.player);
     this.createHud();
+    this.notificationFeed = new NotificationFeed(this);
     this.createSystems(); this.createPuzzleObjects(); this.createInteractables(); this.restoreSavedProgress(); this.createInput(); this.setupCamera();
     this.pauseMenu = new PauseMenu(this, {
       onSave: () => this.saveProgress(),
@@ -411,7 +413,7 @@ export class AncientRuinsScene extends Phaser.Scene {
       this.interactionManager?.clearActiveTarget(true);
     }
   }
-  showStatus(message) { this.statusText.setText(message); }
+  showStatus(message, type = 'info') { if (this.notificationFeed) this.notificationFeed.show(message, { type, duration: 3000 }); else this.statusText?.setText(message); }
   saveProgress() { gameState.updateFromScene('AncientRuinsScene', this.player, this.mission, 'central-chamber'); const saved = saveManager.saveGame(); if (saved) this.showStatus('GAME SAVED'); return saved; }
   returnToMenu() { gameState.updateFromScene('AncientRuinsScene', this.player, this.mission, 'central-chamber'); this.scene.start('MainMenuScene'); }
   openSettings() { gameState.updateFromScene('AncientRuinsScene', this.player, this.mission, 'central-chamber'); this.scene.start('SettingsScene', { returnScene: 'AncientRuinsScene' }); }
