@@ -39,8 +39,22 @@ export class SaveManager {
   }
   loadGame(slotId) { const data = this.getSaveMetadata(slotId); if (!data) return null; this.stateManager.restore(data); return data; }
   deleteSave(slotId) { const storage = this.storage(); if (!storage || !SLOT_IDS.includes(slotId)) return false; try { if (storage.getItem(this.key(slotId)) === null) return false; storage.removeItem(this.key(slotId)); return true; } catch { return false; } }
-  getSettings() { try { return { musicVolume: 0.8, sfxVolume: 0.8, fullscreen: false, ...JSON.parse(this.storage()?.getItem(SETTINGS_KEY) || '{}') }; } catch { return { musicVolume: 0.8, sfxVolume: 0.8, fullscreen: false }; } }
-  saveSettings(settings) { try { this.storage()?.setItem(SETTINGS_KEY, JSON.stringify(settings)); return true; } catch { return false; } }
+  getSettings() {
+    const defaults = { musicVolume: 0.8, sfxVolume: 0.8, fullscreen: false, reducedMotion: false };
+    try {
+      const stored = JSON.parse(this.storage()?.getItem(SETTINGS_KEY) || '{}');
+      return { ...defaults, ...(stored && typeof stored === 'object' ? stored : {}) };
+    } catch { return defaults; }
+  }
+  saveSettings(settings) {
+    const storage = this.storage();
+    if (!storage || !settings || typeof settings !== 'object') return false;
+    try {
+      const current = this.getSettings();
+      storage.setItem(SETTINGS_KEY, JSON.stringify({ ...current, ...settings }));
+      return true;
+    } catch { return false; }
+  }
 }
 
 export const saveManager = new SaveManager();
